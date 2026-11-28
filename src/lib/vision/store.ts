@@ -6,7 +6,7 @@
  * holds for its camera. So when OI looks at a camera the reader sees the same
  * boxes appear, and a look started from either side shows up in both.
  */
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { describeFrame, summariseWatch, type FrameAnalysis, type WatchSummary } from './analysis';
 import { analyseBitmap, fetchStillEarly, forgetSession, grabStill, grabVideo, warmUp, type Grab } from './client';
 import type { Region } from './scan';
@@ -63,6 +63,40 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 /** The look at a camera, for its overlay. */
 export function useLook(id: string | null | undefined): Look | null {
   return useSyncExternalStore(subscribe, () => (id ? looks.get(id) ?? null : null), () => null);
+}
+
+const NONE: (Look | null)[] = [];
+
+/** The looks at several cameras, in order: for the camera wall's totals. */
+export function useLooks(ids: readonly string[]): (Look | null)[] {
+  const last = useRef<(Look | null)[]>(NONE);
+  const read = () => {
+    const now = ids.map(id => looks.get(id) ?? null);
+    const prev = last.current;
+    // The same looks as last time are the same snapshot, or React would render for ever.
+    if (prev.length === now.length && prev.every((l, i) => l === now[i])) return prev;
+    last.current = now;
+    return now;
+  };
+  return useSyncExternalStore(subscribe, read, () => NONE);
+}
+
+/** How many viewers show each camera. */
+const shown = new Map<string, number>();
+
+/**
+ * A viewer shows a camera: its look lasts while any viewer shows it, and is
+ * stopped once none has for a moment. The moment is what lets a viewer that
+ * mounts again at once (React's development checks do) keep it.
+ */
+export function showLook(id: string): () => void {
+  shown.set(id, (shown.get(id) ?? 0) + 1);
+  return () => {
+    const n = (shown.get(id) ?? 1) - 1;
+    if (n > 0) { shown.set(id, n); return; }
+    shown.delete(id);
+    setTimeout(() => { if (!shown.has(id)) clearLook(id); }, 0);
+  };
 }
 
 /** The camera viewer says which <video> is playing a stream camera, so its frames can be read. */
@@ -179,7 +213,8 @@ export async function look(camera: VisionCamera, options: { watch?: number; by?:
     set(id, { ...base, status: 'error', error: message, frame: looks.get(id)?.frame });
     throw new Error(message);
   } finally {
-    if (running.get(id) === controller) running.delete(id);
+    // Done with the detector: its worker is free for the next camera (a newer look at this one keeps its own).
+    if (running.get(id) === controller) { running.delete(id); forgetSession(id); }
   }
 }
 

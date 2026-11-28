@@ -100,7 +100,11 @@ export function demoAssist(prompt: string): string {
   if (/\b(fires?|wildfires?)\b/.test(t)) return json('Checking active fires.', [{ tool: 'find', args: { layer: 'fires', sort: 'largest', limit: 10, ...near } }], false);
   if (/\b(how busy|traffic|congest\w*|crowds?|crowded|look through|analy[sz]e|watch)\b/.test(t) && place) {
     const watch = /\b(watch|moving|flow\w*)\b/.test(t) ? 20 : 0;
-    return json(`Looking through a camera near ${place}.`, [{ tool: 'camera', args: { near: place, ...(watch ? { watch_seconds: watch } : {}) } }], false);
+    // "four cameras", "6 cams": that many of the nearest, side by side on the camera wall.
+    const many = t.match(/\b([2-8]|two|three|four|five|six|seven|eight)\s+(?:live\s+)?(?:cameras|cams|cctvs?|webcams)\b/)?.[1];
+    const count = many ? (Number(many) || ['two', 'three', 'four', 'five', 'six', 'seven', 'eight'].indexOf(many) + 2) : 1;
+    return json(count > 1 ? `Looking through ${count} cameras near ${place} at once.` : `Looking through a camera near ${place}.`,
+      [{ tool: 'camera', args: { near: place, ...(count > 1 ? { count } : {}), ...(watch ? { watch_seconds: watch } : {}) } }], false);
   }
   if (/\b(cameras?|cctv|webcams?)\b/.test(t)) return json('Looking for live cameras.', [{ tool: 'find', args: { layer: 'cameras', limit: 10, ...near, ...(place ? { radius_km: 50 } : {}) } }], false);
   if (/\b(ships?|vessels?|ports?|shipping)\b/.test(t)) {

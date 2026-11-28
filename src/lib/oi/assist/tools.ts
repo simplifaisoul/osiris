@@ -10,8 +10,9 @@
  */
 import type { Call, CallResult } from './protocol';
 import { FIND_LAYERS, LAYERS, PANELS, SOURCES, find, frame, loaded, scan, type Bounds, type Entity, type FindLayer, type Point } from './catalog';
-import { countWords, describeFrame, describeWatch, forModel, type FrameAnalysis, type WatchSummary } from '../../vision/analysis';
+import { countWords, describeFrame, describeWatch, forModel, vehiclesIn, type FrameAnalysis, type WatchSummary } from '../../vision/analysis';
 import { sourceOf, type VisionCamera } from '../../vision/source';
+import { WALL_MAX } from '../../camera-wall';
 import { haversine } from '../../geo';
 import { RECON_GEOLOCATABLE, RECON_LABEL, RECON_TOOLS, reconFields, reconRequest, reconToolId } from './recon';
 
@@ -41,7 +42,11 @@ export interface Site {
   workspace?(o: { open?: boolean; view?: WorkspaceView }): { ok: true; summary: string } | { ok: false; error: string };
   /** Open an object of the current forecast by name. */
   select?(name: string): { ok: true; summary: string } | { ok: false; error: string };
-  /** Open a camera for the reader and look through it with the built-in analysis: one frame, or `watch` seconds of them. */
+  /**
+   * Open a camera for the reader and look through it with the built-in
+   * analysis: one frame, or `watch` seconds of them. Several asked for at once
+   * open side by side on the camera wall and are looked through together.
+   */
   camera?(camera: CameraRecord, watch: number): Promise<{ analysis: FrameAnalysis; watch?: WatchSummary }>;
   /** The ArcGIS panel's lidar terrain tools. */
   terrain?: TerrainBridge;
@@ -188,6 +193,77 @@ export function camerasIn(data: Record<string, unknown>): CameraRecord[] {
   return out;
 }
 
+/**
+ * Several cameras at once, for the camera tool: opened side by side on the
+ * reader's camera wall and looked through together, each counted on the
+ * reader's device. The model hears what they add up to, which is busiest, and
+ * each camera in brief; the reader gets one card with a line per camera.
+ */
+async function lookThroughSeveral(site: Site, picked: { cam: CameraRecord; km?: number }[], players: number, watch: number, place: Place | null): Promise<Outcome> {
+  const view = frame(picked.map(p => ({ lat: p.cam.lat, lng: p.cam.lng })), 14);
+  if (view) site.flyTo(view.lat, view.lng, Math.min(14, view.zoom));
+  const settled = await Promise.allSettled(picked.map(p => site.camera!(p.cam, watch)));
+  const seen = settled.map((r, i) => ({
+    ...picked[i],
+    name: picked[i].cam.name || 'Camera',
+    where: [picked[i].cam.city, picked[i].cam.country].filter(Boolean).join(', '),
+    out: r.status === 'fulfilled' ? r.value : null,
+    error: r.status === 'rejected' ? (r.reason instanceof Error ? r.reason.message : 'could not be analysed') : '',
+  }));
+  const looked = seen.filter(s => s.out);
+  if (!looked.length) return fail('camera', `None of the ${picked.length} cameras could be analysed: ${seen[0].error}`);
+
+  const inView: Record<string, number> = {};
+  for (const s of looked) for (const [label, n] of Object.entries(s.out!.analysis.counts)) inView[label] = (inView[label] ?? 0) + (n ?? 0);
+  const vehicles = looked.reduce((n, s) => n + vehiclesIn(s.out!.analysis.counts), 0);
+  const people = inView.person ?? 0;
+  const streams = looked.map(s => s.out!.watch?.seen).filter((x): x is NonNullable<WatchSummary['seen']> => x !== undefined);
+  const passed = streams.length ? {
+    vehicles: streams.reduce((n, t) => n + t.vehicles, 0), moving: streams.reduce((n, t) => n + t.moving, 0),
+    standing: streams.reduce((n, t) => n + t.standing, 0), people: streams.reduce((n, t) => n + t.people, 0), streams: streams.length,
+  } : null;
+  const busiest = looked.reduce((b, s) => (vehiclesIn(s.out!.analysis.counts) > vehiclesIn(b.out!.analysis.counts) ? s : b));
+  const busiestN = vehiclesIn(busiest.out!.analysis.counts);
+
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const near = place ? ` near ${place.name}` : '';
+  const summary = [
+    `${looked.length} cameras${near}, looked at together: ${plural(vehicles, 'vehicle', 'vehicles')} and ${plural(people, 'person', 'people')} in view in all`,
+    passed ? `; ${plural(passed.vehicles, 'vehicle', 'vehicles')} counted passing over ${watch} s on ${plural(passed.streams, 'live stream', 'live streams')}` : '',
+    busiestN ? `. Busiest: ${busiest.name} (${busiestN})` : '',
+    looked.length < seen.length ? `. ${seen.length - looked.length} could not be read` : '',
+    players ? `. Skipped ${plural(players, 'web player', 'web players')}, whose pictures cannot be read` : '',
+  ].join('');
+
+  return ok('camera', summary, {
+    in_all: {
+      cameras: looked.length, vehicles, people, in_view: inView,
+      ...(passed ? { seen_over_the_watch: passed } : {}),
+    },
+    cameras: seen.map(s => ({
+      id: s.cam.id, name: s.name, ...(s.where ? { where: s.where } : {}), ...(s.km !== undefined ? { km: s.km } : {}),
+      lat: Math.round(s.cam.lat * 1e4) / 1e4, lng: Math.round(s.cam.lng * 1e4) / 1e4,
+      ...(s.out ? {
+        frame_at: s.out.analysis.at, in_view: s.out.analysis.counts, vehicles: vehiclesIn(s.out.analysis.counts), light: s.out.analysis.light,
+        ...(s.out.analysis.colours ? { vehicle_colours: s.out.analysis.colours } : {}),
+        ...(s.out.watch ? { watch: {
+          frames: s.out.watch.frames, vehicles: s.out.watch.vehicles, trend: s.out.watch.trend,
+          ...(s.out.watch.seen ? { seen_over_the_watch: { vehicles: s.out.watch.seen.vehicles, moving: s.out.watch.seen.moving, standing: s.out.watch.seen.standing, people: s.out.watch.seen.people } } : {}),
+        } } : {}),
+      } : { error: s.error }),
+    })),
+    detector: 'OSIRIS built-in detector (YOLOX-nano), on each camera. Counts what is clearly visible; small, distant, dark or hidden objects are missed, so treat counts as a floor.',
+  }, {
+    kind: 'camera', title: `${looked.length} cameras${near}`,
+    subtitle: `${plural(vehicles, 'vehicle', 'vehicles')} · ${plural(people, 'person', 'people')} in view in all${passed ? ` · ${passed.vehicles} counted passing` : ''}`,
+    items: seen.map(s => ({
+      label: s.name,
+      detail: s.out ? `${describeFrame(s.out.analysis)}${s.out.watch ? `; ${describeWatch(s.out.watch)}` : ''}` : s.error,
+      lat: s.cam.lat, lng: s.cam.lng,
+    })),
+  });
+}
+
 /** Flattens the page's markets bag into quotes. */
 export function quotesOf(markets: unknown): { name: string; symbol: string; group: string; price: number; change: number | null; currency: string }[] {
   if (!markets || typeof markets !== 'object') return [];
@@ -300,29 +376,42 @@ export async function runCall(call: Call, site: Site, signal?: AbortSignal): Pro
       if (off.length) site.setLayers(off, []);
       if (!(await waitForData(site, 'cameras', signal))) return fail('camera', 'The cameras have not loaded yet; try again in a moment');
       const all = camerasIn(site.data());
-      const id = str(a.id, 200);
-      let cam: CameraRecord | undefined;
-      let km: number | undefined;
-      if (id) {
-        cam = all.find(c => c.id === id);
-        if (!cam) return fail('camera', `No camera with id "${id}". Use find with layer cameras for ids`);
+      // One camera, several by id, or the nearest few to a place: up to a full camera wall at once.
+      const ids = [...new Set([a.id, ...(Array.isArray(a.ids) ? a.ids : typeof a.ids === 'string' ? a.ids.split(',') : [])].map(x => str(x, 200)).filter(Boolean))].slice(0, WALL_MAX);
+      let picked: { cam: CameraRecord; km?: number }[] = [];
+      let place: Place | null = null;
+      if (ids.length) {
+        for (const id of ids) {
+          const cam = all.find(c => c.id === id);
+          if (!cam) return fail('camera', `No camera with id "${id}". Use find with layer cameras for ids`);
+          picked.push({ cam });
+        }
       } else if (a.near !== undefined && a.near !== null && a.near !== '') {
-        const place = await placeOf(site, a.near);
+        place = await placeOf(site, a.near);
         if (!place) return fail('camera', `Could not find "${str(a.near)}" on the map`);
+        const at = place;
         const radius = numIn(a.radius_km, 1, 300) ?? 30;
-        const near = all
+        const count = Math.round(numIn(a.count, 1, WALL_MAX) ?? 1);
+        picked = all
           .filter(c => sourceOf(c))
-          .map(c => ({ c, km: haversine([place.lng, place.lat], [c.lng, c.lat]) }))
+          .map(c => ({ cam: c, km: haversine([at.lng, at.lat], [c.lng, c.lat]) }))
           .filter(x => x.km <= radius)
-          .sort((x, y) => x.km - y.km)[0];
-        if (!near) return fail('camera', `No camera that can be analysed within ${radius} km of ${place.name}`);
-        cam = near.c;
-        km = Math.round(near.km * 10) / 10;
+          .sort((x, y) => x.km - y.km)
+          .slice(0, count)
+          .map(x => ({ cam: x.cam, km: Math.round(x.km * 10) / 10 }));
+        if (!picked.length) return fail('camera', `No camera that can be analysed within ${radius} km of ${place.name}`);
       } else {
-        return fail('camera', 'Give a camera id (from find) or near: a place');
+        return fail('camera', 'Give a camera id (from find), ids for several, or near: a place');
       }
-      if (!sourceOf(cam)) return fail('camera', `${cam.name ?? 'That camera'} is a web player, so its picture cannot be read. Try another camera nearby`);
+      const players = picked.filter(p => !sourceOf(p.cam));
+      if (players.length === picked.length) {
+        return fail('camera', players.length === 1
+          ? `${players[0].cam.name ?? 'That camera'} is a web player, so its picture cannot be read. Try another camera nearby`
+          : 'Those cameras are web players, so their pictures cannot be read. Try others nearby');
+      }
       const watch = numIn(a.watch_seconds, 0, 60) ?? 0;
+      if (picked.length > 1) return lookThroughSeveral(site, picked.filter(p => sourceOf(p.cam)), players.length, watch, place);
+      const { cam, km } = picked[0];
       site.flyTo(cam.lat, cam.lng, 14);
       let looked: { analysis: FrameAnalysis; watch?: WatchSummary };
       try {

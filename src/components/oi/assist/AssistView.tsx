@@ -65,7 +65,11 @@ function describe(a: ActionView): string {
     case 'layers': return `Layers ${[Array.isArray(a.args.on) ? `on: ${(a.args.on as string[]).join(', ')}` : '', Array.isArray(a.args.off) ? `off: ${(a.args.off as string[]).join(', ')}` : ''].filter(Boolean).join(' · ')}`;
     case 'find': return `Find ${g('layer').replace('_', ' ')}${g('text') ? ` “${g('text')}”` : ''}${typeof a.args.near === 'string' ? ` near ${a.args.near}` : ''}`;
     case 'scan': return 'Scan what is in view';
-    case 'camera': return `Look through ${typeof a.args.near === 'string' ? `a camera near ${a.args.near}` : 'a camera'}${Number(a.args.watch_seconds) > 0 ? ` for ${Number(a.args.watch_seconds)} s` : ''}`;
+    case 'camera': {
+      const n = Array.isArray(a.args.ids) ? a.args.ids.length : Math.round(Number(a.args.count)) || 1;
+      const what = n > 1 ? `${n} cameras` : 'a camera';
+      return `Look through ${typeof a.args.near === 'string' ? `${what} near ${a.args.near}` : what}${n > 1 ? ' at once' : ''}${Number(a.args.watch_seconds) > 0 ? ` for ${Number(a.args.watch_seconds)} s` : ''}`;
+    }
     case 'highlight': return `Mark ${Array.isArray(a.args.points) ? a.args.points.length : 0} places`;
     case 'show': return `Show ${g('title') || 'a list'}`;
     case 'markets': return `Read ${Array.isArray(a.args.symbols) ? (a.args.symbols as string[]).join(', ') : 'the markets'}`;

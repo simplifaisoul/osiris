@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
-import { CarFront, Eye, Loader2, ScanSearch, Timer, X } from 'lucide-react';
+import { CarFront, Eye, Loader2, ScanSearch, Sigma, Timer, X } from 'lucide-react';
+import { wallTotals } from '@/lib/camera-wall';
 import { VEHICLES, type Detection, type Label } from '@/lib/vision/detect';
 import { countWords, describeWatch, labelWord, type FrameAnalysis } from '@/lib/vision/analysis';
 import type { Colour } from '@/lib/vision/colour';
@@ -320,10 +321,10 @@ export default function CameraVision({ camera, fit, ready }: { camera: VisionCam
 
       {/* Working: who is looking, and how far along. */}
       {busy && (
-        <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 px-2.5 py-1.5 bg-black/85 border text-[9px] font-mono tracking-[0.2em] text-white"
+        <div className="absolute bottom-3 left-3 z-30 max-w-[calc(100%-1.5rem)] flex items-center gap-2 px-2.5 py-1.5 bg-black/85 border text-[9px] font-mono tracking-[0.2em] text-white"
           style={{ borderColor: `color-mix(in srgb, ${accent} 60%, transparent)` }}>
-          <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />
-          <span>{oi && <span style={{ color: accent }}>OI IS LOOKING · </span>}{doing(state)}</span>
+          <span className="flex-shrink-0 w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />
+          <span className="truncate">{oi && <span style={{ color: accent }}>OI IS LOOKING · </span>}{doing(state)}</span>
           <button onClick={() => clearLook(camera.id)} aria-label="Stop" className="ml-1 text-[var(--text-muted)] hover:text-white"><X className="w-3 h-3" /></button>
         </div>
       )}
@@ -345,12 +346,12 @@ export default function CameraVision({ camera, fit, ready }: { camera: VisionCam
 
 /* ───────────── What it found, below the picture ───────────── */
 
-function Big({ n, word, colour, ms }: { n: number; word: string; colour: string; ms: number }) {
+function Big({ n, word, colour, ms, small = false }: { n: number; word: string; colour: string; ms: number; small?: boolean }) {
   const shown = useCountUp(n, ms);
   return (
     <div className="flex flex-col">
-      <span className="text-[28px] leading-none font-mono font-bold tabular-nums" style={{ color: colour, textShadow: `0 0 18px color-mix(in srgb, ${colour} 55%, transparent)` }}>{shown}</span>
-      <span className="mt-1 text-[8px] font-mono tracking-[0.3em] text-white/55">{word}</span>
+      <span className={`${small ? 'text-[18px]' : 'text-[28px]'} leading-none font-mono font-bold tabular-nums`} style={{ color: colour, textShadow: `0 0 18px color-mix(in srgb, ${colour} 55%, transparent)` }}>{shown}</span>
+      <span className={`${small ? 'mt-0.5 tracking-[0.2em]' : 'mt-1 tracking-[0.3em]'} text-[8px] font-mono text-white/55`}>{word}</span>
     </div>
   );
 }
@@ -360,7 +361,7 @@ const Tag = ({ n }: { n: number }) => (
   <span className="px-1 text-[8px] leading-tight font-bold text-black" style={{ background: 'var(--cyan-primary)' }}>{n}</span>
 );
 
-function Report({ camera, state, a }: { camera: VisionCamera; state: Look; a: FrameAnalysis }) {
+function Report({ camera, state, a, compact }: { camera: VisionCamera; state: Look; a: FrameAnalysis; compact: boolean }) {
   const busy = state.status === 'working';
   const ms = state.reveal ? REVEAL_MS : 400;
   const vehicles = a.detections.filter(d => isVehicle(d.label)).length;
@@ -376,7 +377,7 @@ function Report({ camera, state, a }: { camera: VisionCamera; state: Look; a: Fr
   const canIdentify = identifiable > 0 && !busy && ids?.status !== 'done';
   const accent = state.by === 'oi' ? 'var(--cyan-primary)' : 'var(--gold-primary)';
   return (
-    <div className="vision-rise relative bg-black px-3 pt-2 pb-2.5 border-t" style={{ borderColor: `color-mix(in srgb, ${accent} 35%, transparent)` }} aria-live="polite">
+    <div className={`vision-rise relative bg-black border-t ${compact ? 'px-2 pt-1.5 pb-2' : 'px-3 pt-2 pb-2.5'}`} style={{ borderColor: `color-mix(in srgb, ${accent} 35%, transparent)` }} aria-live="polite">
       <div className="flex items-center gap-2 text-[9px] font-mono tracking-[0.18em] text-white/60">
         <Eye className="w-3 h-3 flex-shrink-0" style={{ color: accent }} />
         <span className="truncate">{state.by === 'oi' ? 'OI LOOKED' : 'ANALYSED'} {clock(a.at)} · {a.light.toUpperCase()}</span>
@@ -397,47 +398,52 @@ function Report({ camera, state, a }: { camera: VisionCamera; state: Look; a: Fr
         )}
       </div>
 
-      <div className="mt-2 flex items-end gap-5">
+      <div className={`${compact ? 'mt-1.5 gap-3' : 'mt-2 gap-5'} flex items-end`}>
         {count ? (
           <>
-            <Big n={count.vehicles} word={`${count.vehicles === 1 ? 'VEHICLE' : 'VEHICLES'} ${over}`} colour="var(--cyan-primary)" ms={ms} />
-            <Big n={count.people} word={`${count.people === 1 ? 'PERSON' : 'PEOPLE'} ${over}`} colour="var(--gold-primary)" ms={ms} />
+            <Big n={count.vehicles} word={`${count.vehicles === 1 ? 'VEHICLE' : 'VEHICLES'} ${over}`} colour="var(--cyan-primary)" ms={ms} small={compact} />
+            <Big n={count.people} word={`${count.people === 1 ? 'PERSON' : 'PEOPLE'} ${over}`} colour="var(--gold-primary)" ms={ms} small={compact} />
           </>
         ) : (
           <>
-            <Big n={vehicles} word={vehicles === 1 ? 'VEHICLE' : 'VEHICLES'} colour="var(--cyan-primary)" ms={ms} />
-            <Big n={people} word={people === 1 ? 'PERSON' : 'PEOPLE'} colour="var(--gold-primary)" ms={ms} />
+            <Big n={vehicles} word={vehicles === 1 ? 'VEHICLE' : 'VEHICLES'} colour="var(--cyan-primary)" ms={ms} small={compact} />
+            <Big n={people} word={people === 1 ? 'PERSON' : 'PEOPLE'} colour="var(--gold-primary)" ms={ms} small={compact} />
           </>
         )}
-        <div className="ml-auto pb-0.5 text-right text-[9px] font-mono tracking-wide text-[var(--text-secondary)] leading-relaxed">
-          <div>{kinds.length ? kinds.map(([l, n]) => `${n} ${labelWord(l, n)}`).join(' · ').toUpperCase() : vehicles + people ? '' : 'NOTHING IN VIEW IT CAN COUNT'}</div>
+        <div className={`ml-auto min-w-0 pb-0.5 text-right font-mono tracking-wide text-[var(--text-secondary)] leading-relaxed ${compact ? 'text-[8px]' : 'text-[9px]'}`}>
+          <div className={compact ? 'truncate' : undefined}>{kinds.length ? kinds.map(([l, n]) => `${n} ${labelWord(l, n)}`).join(' · ').toUpperCase() : vehicles + people ? '' : 'NOTHING IN VIEW IT CAN COUNT'}</div>
           {count && (
-            <div title="Moving: it crossed the picture while watched. Standing: parked, queued or waiting the whole time it was seen.">
+            <div className={compact ? 'truncate' : undefined} title="Moving: it crossed the picture while watched. Standing: parked, queued or waiting the whole time it was seen.">
               {vehicles} IN VIEW · {count.moving} MOVING · {count.standing} STANDING
             </div>
           )}
-          <div className="text-white/45" title="Read by a detector running in this browser: nothing is sent anywhere">
-            {a.passes > 1 ? `${a.passes} PASSES · ` : ''}<span style={{ color: accent }}>{a.ms < 1000 ? `${a.ms} MS` : `${(a.ms / 1000).toFixed(1)} S`}</span> · ON THIS DEVICE
-          </div>
+          {!compact && (
+            <div className="text-white/45" title="Read by a detector running in this browser: nothing is sent anywhere">
+              {a.passes > 1 ? `${a.passes} PASSES · ` : ''}<span style={{ color: accent }}>{a.ms < 1000 ? `${a.ms} MS` : `${(a.ms / 1000).toFixed(1)} S`}</span> · ON THIS DEVICE
+            </div>
+          )}
         </div>
       </div>
 
       {vehicles > 0 && (a.colours ? (
-        <div className="mt-2">
-          <div className="vision-grow flex h-1.5 gap-px" style={{ '--sweep': `${ms}ms` } as CSSProperties}>
+        <div className={compact ? 'mt-1.5' : 'mt-2'}>
+          <div className={`vision-grow flex gap-px ${compact ? 'h-1' : 'h-1.5'}`} style={{ '--sweep': `${ms}ms` } as CSSProperties}>
             {colours.map(([c, n]) => (
               <span key={c} title={`${n} ${c}`} className="h-full transition-[flex-grow] duration-500" style={{ flexGrow: n, background: SWATCH[c], boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.4)' }} />
             ))}
           </div>
-          <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[9px] font-mono tracking-wide text-[var(--text-secondary)]">
-            {colours.map(([c, n]) => (
-              <span key={c} className="flex items-center gap-1">
-                <span className="w-1.5 h-1.5" style={{ background: SWATCH[c], boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)' }} />{n} {c.toUpperCase()}
-              </span>
-            ))}
-          </div>
+          {/* A tile keeps the bar; its swatches say each colour on hover. */}
+          {!compact && (
+            <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[9px] font-mono tracking-wide text-[var(--text-secondary)]">
+              {colours.map(([c, n]) => (
+                <span key={c} className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5" style={{ background: SWATCH[c], boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)' }} />{n} {c.toUpperCase()}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-      ) : (
+      ) : !compact && (
         <div className="mt-2 text-[9px] font-mono tracking-wide text-[var(--text-secondary)]">COLOURS UNREADABLE: THIS PICTURE HAS NO COLOUR (INFRARED OR NIGHT)</div>
       ))}
 
@@ -460,15 +466,69 @@ function Report({ camera, state, a }: { camera: VisionCamera; state: Look; a: Fr
       )}
       {ids?.status === 'error' && <div className="mt-1 text-[9px] font-mono tracking-wide text-red-300">{ids.error}</div>}
       {state.watch?.summary && (
-        <div className="mt-1 text-[9px] font-mono tracking-wide text-[var(--text-secondary)]">{describeWatch(state.watch.summary)}</div>
+        <div className={`mt-1 font-mono tracking-wide text-[var(--text-secondary)] ${compact ? 'text-[8px] truncate' : 'text-[9px]'}`} title={compact ? describeWatch(state.watch.summary) : undefined}>{describeWatch(state.watch.summary)}</div>
       )}
     </div>
   );
 }
 
-/** What the analysis found, told beneath the picture so that nothing covers it. */
-export function VisionReport({ camera }: { camera: VisionCamera }) {
+/** What the analysis found, told beneath the picture so that nothing covers it; `compact` for a tile on the camera wall. */
+export function VisionReport({ camera, compact = false }: { camera: VisionCamera; compact?: boolean }) {
   const state = useLook(camera.id);
   if (!state?.analysis) return null;
-  return <Report camera={camera} state={state} a={state.analysis} />;
+  return <Report camera={camera} state={state} a={state.analysis} compact={compact} />;
+}
+
+/* ───────────── Every camera on the wall, together ───────────── */
+
+/**
+ * The camera wall's cameras added up: what is in view across all of them, what
+ * the live watches have counted passing between them, the busiest, and the
+ * colours of every vehicle seen. Shown under the tiles once any is analysed.
+ */
+export function WallReport({ cameras, looks }: { cameras: { id: string; name?: string }[]; looks: (Look | null)[] }) {
+  const t = wallTotals(looks);
+  if (!t.analysed) return null;
+  const ms = 600;
+  const kinds = (Object.entries(t.kinds) as [Label, number][]).filter(([l]) => l !== 'person').sort((x, y) => y[1] - x[1]);
+  const colours = (Object.entries(t.colours) as [Colour, number][]).sort((x, y) => y[1] - x[1]);
+  const busiest = t.busiest && t.analysed > 1 ? cameras[t.busiest.index] : null;
+  const oi = looks.some(l => l?.by === 'oi');
+  const accent = oi ? 'var(--cyan-primary)' : 'var(--gold-primary)';
+  return (
+    <div className="vision-rise relative px-3 pt-2 pb-2.5 border-t bg-black" style={{ borderColor: `color-mix(in srgb, ${accent} 35%, transparent)` }} aria-live="polite">
+      <div className="flex items-center gap-2 text-[9px] font-mono tracking-[0.18em] text-white/60">
+        <Sigma className="w-3 h-3 flex-shrink-0" style={{ color: accent }} />
+        <span className="truncate">
+          {oi ? 'OI LOOKED · ' : ''}ALL CAMERAS · {t.analysed} OF {t.cameras} ANALYSED{t.working ? ` · ${t.working} READING` : ''}
+        </span>
+        {busiest && t.busiest && (
+          <span className="ml-auto truncate text-right text-[var(--text-secondary)]" title={busiest.name}>
+            BUSIEST <span className="px-1 font-bold text-black" style={{ background: 'var(--gold-primary)' }}>{t.busiest.index + 1}</span> {busiest.name?.toUpperCase()} · {t.busiest.vehicles}
+          </span>
+        )}
+      </div>
+      <div className="mt-2 flex items-end gap-5">
+        <Big n={t.vehicles} word={t.vehicles === 1 ? 'VEHICLE IN VIEW' : 'VEHICLES IN VIEW'} colour="var(--cyan-primary)" ms={ms} />
+        <Big n={t.people} word={t.people === 1 ? 'PERSON IN VIEW' : 'PEOPLE IN VIEW'} colour="var(--gold-primary)" ms={ms} />
+        {t.counted && (
+          <div className="pl-5 border-l border-white/10">
+            <Big n={t.counted.vehicles} word={`COUNTED PASSING · ${t.counted.streams} ${t.counted.streams === 1 ? 'STREAM' : 'STREAMS'}`} colour="var(--cyan-primary)" ms={ms} />
+          </div>
+        )}
+        <div className="ml-auto min-w-0 pb-0.5 text-right text-[9px] font-mono tracking-wide text-[var(--text-secondary)] leading-relaxed">
+          <div className="truncate">{kinds.length ? kinds.map(([l, n]) => `${n} ${labelWord(l, n)}`).join(' · ').toUpperCase() : t.people ? '' : 'NOTHING IN VIEW IT CAN COUNT'}</div>
+          {t.counted && <div className="truncate">{t.counted.moving} MOVING · {t.counted.standing} STANDING · {t.counted.people} {t.counted.people === 1 ? 'PERSON' : 'PEOPLE'} COUNTED</div>}
+          <div className="text-white/45" title="Read by a detector running in this browser: nothing is sent anywhere">ON THIS DEVICE</div>
+        </div>
+      </div>
+      {colours.length > 0 && (
+        <div className="mt-2 vision-grow flex h-1.5 gap-px" style={{ '--sweep': `${ms}ms` } as CSSProperties}>
+          {colours.map(([c, n]) => (
+            <span key={c} title={`${n} ${c}`} className="h-full transition-[flex-grow] duration-500" style={{ flexGrow: n, background: SWATCH[c], boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.4)' }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -16,16 +16,26 @@ export type Stepped =
   | { ok: true; step: Step; usage: { input: number; output: number } }
   | { ok: false; status: number; error: string };
 
-const cameraIdOf = (data: unknown): string | null => {
-  const cam = data && typeof data === 'object' ? (data as Record<string, unknown>).camera : null;
-  const id = cam && typeof cam === 'object' ? (cam as Record<string, unknown>).id : null;
+const idOf = (v: unknown): string | null => {
+  const id = v && typeof v === 'object' ? (v as Record<string, unknown>).id : null;
   return typeof id === 'string' && id ? id : null;
 };
 
-/** The frames of the cameras the last step looked through: at most two, with a note saying which is which. */
+/** The cameras a camera result looked through: its one camera, or the several of a camera wall. */
+const cameraIdsOf = (data: unknown): string[] => {
+  const d = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+  const one = idOf(d.camera);
+  if (one) return [one];
+  return Array.isArray(d.cameras) ? d.cameras.filter(c => c && typeof c === 'object' && !('error' in c)).map(idOf).filter((id): id is string => Boolean(id)) : [];
+};
+
+/** Frames attached at most: enough to compare a few cameras, at a fraction of a page of tokens each. */
+const MAX_FRAMES = 4;
+
+/** The frames of the cameras the last step looked through: at most four, with a note saying which is which. */
 async function framesFor(last: AssistMessage): Promise<{ images: NonNullable<ChatRequest['images']>; note: string }> {
   const ids = last.role === 'tool'
-    ? last.results.filter(r => r.tool === 'camera' && r.ok).map(r => cameraIdOf(r.data)).filter((id): id is string => Boolean(id)).slice(-2)
+    ? last.results.filter(r => r.tool === 'camera' && r.ok).flatMap(r => cameraIdsOf(r.data)).slice(-MAX_FRAMES)
     : [];
   if (!ids.length) return { images: [], note: '' };
   const { frameForModel } = await import('../../vision/attach');
