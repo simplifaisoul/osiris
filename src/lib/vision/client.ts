@@ -16,29 +16,57 @@ export interface Pass { pass: number; of: number; region: Region; found: number 
 type Waiting = { resolve: (a: FrameAnalysis) => void; reject: (e: Error) => void; onPass?: (p: Pass) => void };
 type Reply = { id: number; analysis?: FrameAnalysis; error?: string; pass?: Pass };
 
-let worker: Worker | null = null;
-let nextId = 0;
-const waiting = new Map<number, Waiting>();
+/**
+ * The detector runs single-threaded in a worker (see vision.worker.ts), so
+ * several cameras looked at together (the camera wall) get a worker each, up
+ * to half the device's cores: each on a core of its own. A camera stays with
+ * one worker while it is looked at, because the worker remembers its last
+ * frame to measure motion against. One camera only ever uses one worker.
+ */
+const POOL = (() => {
+  if (typeof navigator === 'undefined') return 1;
+  const cores = navigator.hardwareConcurrency || 2;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  return Math.max(1, Math.min(memory <= 4 ? 2 : 4, Math.floor(cores / 2)));
+})();
 
-function getWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' });
-  worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-    const job = waiting.get(data.id);
+interface Slot { worker: Worker; waiting: Map<number, Waiting>; sessions: Set<string> }
+
+const slots: Slot[] = [];
+const bySession = new Map<string, Slot>();
+let nextId = 0;
+
+function startSlot(): Slot {
+  const slot: Slot = { worker: new Worker(new URL('./vision.worker.ts', import.meta.url), { type: 'module' }), waiting: new Map(), sessions: new Set() };
+  slot.worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+    const job = slot.waiting.get(data.id);
     if (!job) return;
     if (data.pass) { job.onPass?.(data.pass); return; }
-    waiting.delete(data.id);
+    slot.waiting.delete(data.id);
     if (data.analysis) job.resolve(data.analysis);
     else job.reject(new Error(data.error || 'The frame could not be analysed'));
   };
-  // A worker that never starts fails every frame, and the next request starts a fresh one.
-  worker.onerror = event => {
-    for (const job of waiting.values()) job.reject(new Error(event.message || 'The detector could not start'));
-    waiting.clear();
-    worker?.terminate();
-    worker = null;
+  // A worker that never starts fails its frames, and the next request starts a fresh one.
+  slot.worker.onerror = event => {
+    for (const job of slot.waiting.values()) job.reject(new Error(event.message || 'The detector could not start'));
+    slot.waiting.clear();
+    slot.worker.terminate();
+    for (const s of slot.sessions) bySession.delete(s);
+    slots.splice(slots.indexOf(slot), 1);
   };
-  return worker;
+  slots.push(slot);
+  return slot;
+}
+
+/** The worker a camera is read on: its own if it has one, else an idle one, a new one, or the least busy. */
+function slotFor(session: string): Slot {
+  const held = bySession.get(session);
+  if (held) return held;
+  const slot = slots.find(s => !s.sessions.size)
+    ?? (slots.length < POOL ? startSlot() : slots.reduce((a, b) => (b.sessions.size < a.sessions.size ? b : a)));
+  slot.sessions.add(session);
+  bySession.set(session, slot);
+  return slot;
 }
 
 /**
@@ -48,21 +76,25 @@ function getWorker(): Worker {
  */
 export function analyseBitmap(image: ImageBitmap, at: string, session: string, options: { tiles?: boolean; onPass?: (p: Pass) => void } = {}): Promise<FrameAnalysis> {
   const id = ++nextId;
-  const target = getWorker();
+  const slot = slotFor(session);
   return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject, onPass: options.onPass });
-    target.postMessage({ type: 'analyse', id, image, at, session, tiles: options.tiles ?? true }, [image]);
+    slot.waiting.set(id, { resolve, reject, onPass: options.onPass });
+    slot.worker.postMessage({ type: 'analyse', id, image, at, session, tiles: options.tiles ?? true }, [image]);
   });
 }
 
 /** Starts the detector loading (the engine and the model, once a session) ahead of the first frame. */
 export function warmUp(): void {
-  getWorker().postMessage({ type: 'warm' });
+  (slots[0] ?? startSlot()).worker.postMessage({ type: 'warm' });
 }
 
-/** Drops what the worker remembers of a camera, so a later watch starts fresh. */
+/** Drops what the worker remembers of a camera, so a later watch starts fresh, and frees its place on that worker. */
 export function forgetSession(session: string): void {
-  worker?.postMessage({ type: 'forget', session });
+  const slot = bySession.get(session);
+  if (!slot) return;
+  slot.worker.postMessage({ type: 'forget', session });
+  slot.sessions.delete(session);
+  bySession.delete(session);
 }
 
 export interface Grab {

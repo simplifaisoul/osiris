@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, PlayCircle } from 'lucide-react';
 import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
-import { clearLook, registerVideo } from '@/lib/vision/store';
+import { registerVideo, showLook } from '@/lib/vision/store';
 import CameraVision, { VisionReport } from './CameraVision';
 
 interface CameraViewerProps {
@@ -16,7 +16,42 @@ interface CameraViewerProps {
   besideOi?: boolean;
 }
 
+/** One camera in a panel of its own. Several at once are a CameraWall. */
 export default function CameraViewer({ camera, onClose, onLocate, besideOi = false }: CameraViewerProps) {
+  const [fullscreen, setFullscreen] = useState(false);
+  if (!camera) return null;
+  return (
+    <AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95 }}
+          transition={{ duration: 0.3, type: "spring", bounce: 0 }}
+          className={`fixed z-[500] ${
+            fullscreen
+              ? 'inset-2 md:inset-4'
+              : `bottom-[70px] left-2 right-2 md:bottom-6 ${besideOi ? 'md:right-[500px]' : 'md:right-6'} md:left-auto md:w-[480px]`
+          }`}
+        >
+          <CameraCard camera={camera} onClose={onClose} onLocate={onLocate} fullscreen={fullscreen} onFullscreen={() => setFullscreen(f => !f)} />
+        </motion.div>
+    </AnimatePresence>
+  );
+}
+
+export interface CameraCardProps {
+  /** A camera as the map gives it: the same record the viewer takes. */
+  camera: NonNullable<CameraViewerProps['camera']>;
+  onClose: () => void;
+  onLocate?: (lat: number, lng: number) => void;
+  fullscreen: boolean;
+  onFullscreen?: () => void;
+  /** A tile on the camera wall: its place there, shown on its header and its marker, and word of when its picture is up. */
+  tile?: { slot: number; onReady?: (ready: boolean) => void };
+}
+
+/** A camera: its picture, its analysis, and its controls. Positioned by whoever holds it. */
+export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen, tile }: CameraCardProps) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -30,7 +65,6 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
     setShownCamera(camera);
     setError(false);
   }
-  const [fullscreen, setFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState<string>('');
 
   useEffect(() => {
@@ -179,37 +213,59 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
     // A retry after an error mounts a new <video>: register that one.
   }, [cameraId, streamType, error, retryCount]);
 
-  // A look belongs to the camera on screen: switching cameras or closing the viewer ends it.
-  const lookedAt = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (lookedAt.current && lookedAt.current !== cameraId) clearLook(lookedAt.current);
-    lookedAt.current = cameraId;
-  }, [cameraId]);
+  // A look belongs to the camera on screen: switching cameras or closing it ends it.
+  useEffect(() => (cameraId ? showLook(cameraId) : undefined), [cameraId]);
 
-  if (!camera) return null;
+  // The wall offers Analyze All for the tiles whose picture is up.
+  const ready = !loading && !error && !externalOnly;
+  const onReady = tile?.onReady;
+  useEffect(() => { onReady?.(ready); }, [onReady, ready]);
 
+  const refresh = () => {
+    const targetUrl = camera.feed_url || camera.stream_url;
+    if (targetUrl) {
+      const url = targetUrl.includes('?') ? `${targetUrl}&_t=${Date.now()}` : `${targetUrl}?_t=${Date.now()}`;
+      setImageUrl(url);
+    }
+  };
   return (
-    <AnimatePresence>
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95 }}
-          transition={{ duration: 0.3, type: "spring", bounce: 0 }}
-          className={`fixed z-[500] ${
-            fullscreen 
-              ? 'inset-2 md:inset-4' 
-              : `bottom-[70px] left-2 right-2 md:bottom-6 ${besideOi ? 'md:right-[500px]' : 'md:right-6'} md:left-auto md:w-[480px]`
-          }`}
-        >
-          <div className="overflow-hidden h-full flex flex-col bg-black/85 backdrop-blur-xl border border-[var(--border-primary)]" style={{ boxShadow: '0 20px 50px rgba(0,0,0,0.9), inset 0 0 30px rgba(0,0,0,0.8)' }}>
-            
+          <div className={tile
+              ? 'relative overflow-hidden h-full min-h-0 flex flex-col bg-black border border-white/10'
+              : 'overflow-hidden h-full flex flex-col bg-black/85 backdrop-blur-xl border border-[var(--border-primary)]'}
+            style={tile ? undefined : { boxShadow: '0 20px 50px rgba(0,0,0,0.9), inset 0 0 30px rgba(0,0,0,0.8)' }}>
+
             {/* Tactical Grid Overlay on background */}
             <div className="absolute inset-0 pointer-events-none opacity-20" style={{
               backgroundImage: 'linear-gradient(var(--border-secondary) 1px, transparent 1px), linear-gradient(90deg, var(--border-secondary) 1px, transparent 1px)',
               backgroundSize: '20px 20px'
             }} />
 
-            {/* Tactical Header */}
+            {tile ? (
+              /* A tile's header: its number on the wall, the camera, and its own controls. */
+              <div className="flex items-center gap-2 px-2 py-1.5 border-b border-[var(--border-primary)] bg-black/60 relative z-10">
+                <span className="flex-shrink-0 min-w-4 h-4 px-1 flex items-center justify-center text-[9px] font-mono font-bold text-black bg-[var(--gold-primary)]">{tile.slot}</span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[10px] font-mono font-bold tracking-widest truncate text-white uppercase" title={camera.name}>{camera.name}</h3>
+                  <p className="text-[8px] font-mono text-[var(--gold-primary)] uppercase tracking-wider opacity-80 truncate">{[camera.city, camera.country].filter(Boolean).join(', ')}{camera.source ? ` • ${camera.source}` : ''}</p>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  {streamType === 'jpg' && (
+                    <button onClick={refresh} className="p-1 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--gold-primary)]/20 hover:border-[var(--gold-primary)] transition-all" title="Refresh feed">
+                      <RefreshCw className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                    </button>
+                  )}
+                  {camera.lat && camera.lng && (
+                    <button onClick={() => onLocate?.(camera.lat, camera.lng)} className="p-1 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--gold-primary)]/20 hover:border-[var(--gold-primary)] transition-all" title="Fly to location">
+                      <MapPin className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                    </button>
+                  )}
+                  <button onClick={onClose} aria-label={`Close ${camera.name ?? 'camera'}`} className="p-1 rounded-sm bg-red-900/30 border border-red-500/30 hover:bg-red-500/30 hover:border-red-500 transition-all" title="Close this camera">
+                    <X className="w-2.5 h-2.5 text-red-400" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+            /* Tactical Header */
             <div className="flex flex-col border-b border-[var(--border-primary)] bg-black/60 relative z-10">
               {/* Top Meta Bar */}
               <div className="flex items-center justify-between px-3 py-1 border-b border-white/5 text-[9px] font-mono tracking-[0.2em] text-[var(--text-muted)] bg-[var(--hover-accent)]">
@@ -240,14 +296,8 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
                 {/* Controls */}
                 <div className="flex items-center gap-1 flex-shrink-0 ml-3">
                   {streamType === 'jpg' && (
-                    <button 
-                      onClick={() => {
-                        const targetUrl = camera.feed_url || camera.stream_url;
-                        if (targetUrl) {
-                          const url = targetUrl.includes('?') ? `${targetUrl}&_t=${Date.now()}` : `${targetUrl}?_t=${Date.now()}`;
-                          setImageUrl(url);
-                        }
-                      }} 
+                    <button
+                      onClick={refresh}
                       className="p-1.5 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--gold-primary)]/20 hover:border-[var(--gold-primary)] transition-all" title="Refresh feed"
                     >
                       <RefreshCw className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--gold-primary)]" />
@@ -258,7 +308,7 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
                       <MapPin className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--gold-primary)]" />
                     </button>
                   )}
-                  <button onClick={() => setFullscreen(!fullscreen)} className="hidden md:block p-1.5 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--text-primary)]/20 hover:border-[var(--text-primary)] transition-all" title="Toggle fullscreen">
+                  <button onClick={onFullscreen} className="hidden md:block p-1.5 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--text-primary)]/20 hover:border-[var(--text-primary)] transition-all" title="Toggle fullscreen">
                     <Maximize2 className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
                   </button>
                   <button onClick={onClose} className="p-1.5 rounded-sm bg-red-900/30 border border-red-500/30 hover:bg-red-500/30 hover:border-red-500 transition-all ml-2">
@@ -267,9 +317,10 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
                 </div>
               </div>
             </div>
+            )}
 
           {/* Camera Feed */}
-          <div className={`relative bg-[#020202] ${fullscreen ? 'flex-1 overflow-hidden' : 'aspect-video max-h-[35vh] md:max-h-none'}`}>
+          <div className={`relative bg-[#020202] ${fullscreen ? 'flex-1 min-h-0 overflow-hidden' : tile ? 'aspect-video' : 'aspect-video max-h-[35vh] md:max-h-none'}`}>
             {/* Tactical CRT Overlay */}
             <div className="absolute inset-0 pointer-events-none z-20" style={{
               backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(255,255,255,0.02) 2px, rgba(255,255,255,0.02) 2px)',
@@ -369,7 +420,7 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
             ) : null}
 
             {/* Built-in analysis: counted on the reader's device, and what OI Assist sees. */}
-            <CameraVision camera={camera} fit={fullscreen ? 'contain' : 'cover'} ready={!loading && !error && !externalOnly} />
+            <CameraVision camera={camera} fit={fullscreen ? 'contain' : 'cover'} ready={ready} />
 
             {/* Live indicator */}
             {!error && !loading && !externalOnly && (
@@ -390,8 +441,10 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
                 className="absolute bottom-3 right-3 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-sm border text-[10px] font-mono font-bold tracking-widest transition-all hover:bg-[var(--gold-primary)]/25"
                 style={{ borderColor: 'var(--gold-primary)', color: 'var(--gold-primary)', background: 'rgba(0,0,0,0.75)' }}
                 title="Live video is hosted by the camera operator — opens their page"
+                aria-label="Watch live at the source"
               >
-                <PlayCircle className="w-3 h-3" /> WATCH LIVE
+                {/* A tile has room for Analyze and Watch beside it, not for the words too. */}
+                <PlayCircle className="w-3 h-3" />{!tile && ' WATCH LIVE'}
               </a>
             )}
 
@@ -405,10 +458,10 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
           </div>
 
           {/* What AI Analyze found, below the picture so that it covers none of it. */}
-          <VisionReport camera={camera} />
+          <VisionReport camera={camera} compact={!!tile} />
 
           {/* Advanced Tactical Footer */}
-          <div className="bg-black border-t border-[var(--border-primary)] relative z-10">
+          {!tile && <div className="bg-black border-t border-[var(--border-primary)] relative z-10">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5">
               <div className="flex gap-4">
                 <div className="flex flex-col">
@@ -444,9 +497,7 @@ export default function CameraViewer({ camera, onClose, onLocate, besideOi = fal
             <div className="h-[2px] w-full bg-[var(--border-primary)] overflow-hidden relative">
               <div className="absolute top-0 bottom-0 left-0 bg-[var(--gold-primary)] shadow-[0_0_8px_var(--gold-primary)] w-1/3 animate-pulse" style={{ animation: 'progress-glow-slide 2s cubic-bezier(0.4, 0, 0.2, 1) infinite' }} />
             </div>
-          </div>
+          </div>}
         </div>
-      </motion.div>
-    </AnimatePresence>
   );
 }

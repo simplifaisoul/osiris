@@ -29,7 +29,7 @@ import ArcGISPanel from '@/components/ArcGISPanel';
 const OsirisMap = dynamic(() => import('@/components/OsirisMap'), { ssr: false });
 const LayerPanel = dynamic(() => import('@/components/LayerPanel'));
 const SpaceCam = dynamic(() => import('@/components/SpaceCam'), { ssr: false });
-const CameraViewer = dynamic(() => import('@/components/CameraViewer'));
+const CameraWall = dynamic(() => import('@/components/CameraWall'));
 const OsintPanel = dynamic(() => import('@/components/OsintPanel'));
 const OiPanel = dynamic(() => import('@/components/OiPanel'));
 const DrawingToolbar = dynamic(() => import('@/components/DrawingToolbar'), { ssr: false });
@@ -59,6 +59,8 @@ import { searchObjects, TYPE_LABEL, objectsOf } from '@/lib/oi/objects';
 import { workspaceInsets } from '@/lib/oi/layout';
 import type { OiGlobe, OiHover } from '@/lib/oi/globe';
 import { look } from '@/lib/vision/store';
+import { addToWall, WALL_MAX } from '@/lib/camera-wall';
+import type { CameraCardProps } from '@/components/CameraViewer';
 import { useLidar, lidarStore, completeDraw as lidarCompleteDraw, cancelDraw as lidarCancelDraw, setCursor as lidarCursor, setTab as setLidarTab, setRelief as setLidarRelief, analyseArea, profileAlong, open3dWithRain, clearField as clearLidarField, clearProfile as clearLidarProfile, makeCutout as lidarMakeCutout, type DrawPurpose as LidarPurpose } from '@/lib/lidar/store';
 import { boxAround, boxProblem, cutoutPath, describeBox, openCutoutTab, type LngLatBox } from '@/lib/cutout';
 import { describeFlight, lidarFlightAt } from '@/lib/lidar/usgs';
@@ -208,7 +210,29 @@ export default function Dashboard() {
   const [homeLocation, setHomeLocation] = useState<{ lat: number; lng: number } | null>(null);
   const autoLocateCancelled = useRef(false);
 
-  const [activeCamera, setActiveCamera] = useState<any>(null);
+  /* The cameras open on the camera wall, in the order opened: a click on the
+     map adds one, up to WALL_MAX. Kept in a ref as well, so that several
+     opened in one go (OI looking through a few at once) all count. */
+  const [cameraWall, setCameraWall] = useState<CameraCardProps['camera'][]>([]);
+  const cameraWallRef = useRef<CameraCardProps['camera'][]>([]);
+  const [wallNotice, setWallNotice] = useState<{ text: string; ts: number } | null>(null);
+  const [wallPulse, setWallPulse] = useState<{ id: string; ts: number } | null>(null);
+  /** Opens cameras on the wall; `makeRoom` (for OI) closes the longest-open others when it is full. */
+  const openCameras = useCallback((cams: CameraCardProps['camera'][], makeRoom = false) => {
+    const r = addToWall(cameraWallRef.current, cams.map(c => ({ ...c, id: String(c.id) })), makeRoom);
+    cameraWallRef.current = r.wall;
+    setCameraWall(r.wall);
+    if (r.refused.length) setWallNotice({ text: `${WALL_MAX} CAMERAS IS THE MOST AT ONCE: CLOSE ONE TO ADD ANOTHER`, ts: Date.now() });
+    if (r.open.length) setWallPulse({ id: r.open[r.open.length - 1].id, ts: Date.now() });
+  }, []);
+  const closeCamera = useCallback((id: string) => {
+    cameraWallRef.current = cameraWallRef.current.filter(c => c.id !== id);
+    setCameraWall(cameraWallRef.current);
+  }, []);
+  const closeAllCameras = useCallback(() => {
+    cameraWallRef.current = [];
+    setCameraWall([]);
+  }, []);
   const [spaceWeather, setSpaceWeather] = useState<any>(null);
   const [showLayers, setShowLayers] = useState(true);
   const [showMarkets, setShowMarkets] = useState(false);
@@ -653,13 +677,13 @@ export default function Dashboard() {
         return hit && Number.isFinite(hit.lat) && Number.isFinite(hit.lng) ? { name: hit.name, lat: hit.lat, lng: hit.lng, kind: hit.kind } : null;
       } catch { return null; }
     },
-    // OI looks through the same overlay the reader uses, so its boxes appear in the open viewer.
+    // OI looks through the same overlay the reader uses, so its boxes appear on the camera wall.
     camera: async (cam, watch) => {
-      setActiveCamera({ ...cam, type: 'cctv' });
+      openCameras([{ ...cam, type: 'cctv' }], true);
       const out = await look(cam, { watch, by: 'oi' });
       return { analysis: out.analysis, watch: out.watch };
     },
-  }), [openFromAssist, terrainBridge]);
+  }), [openFromAssist, terrainBridge, openCameras]);
   const assist = useAssist({
     site: assistSite,
     startForecast: async (question, depth, auth) => {
@@ -925,13 +949,13 @@ export default function Dashboard() {
   }, []);
   // Entity click handler (hoisted from JSX to comply with Rules of Hooks - Fixes #113)
   const handleEntityClick = useCallback((entity: any) => {
-    if (entity?.type === 'cctv') setActiveCamera(entity);
+    if (entity?.type === 'cctv') openCameras([entity]);
     if (entity?.type === 'live_news' && entity.url) {
       setLiveFeedUrl(entity.url);
       setLiveFeedName(entity.name);
       setLiveFeedEmbedAllowed(entity.embed_allowed !== false);
     }
-  }, []);
+  }, [openCameras]);
 
   // ── Drawing / AOI ──
   // OsirisMap already owns the draw interaction and the polygon rendering;
@@ -1633,6 +1657,7 @@ export default function Dashboard() {
           onLayerOff={key => setActiveLayers(prev => ({ ...prev, [key]: false }))}
           mapStyle={mapStyle === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'dark'} 
           onEntityClick={handleEntityClick} 
+          pickedCameras={cameraWall}
           onMouseCoords={handleMouseCoords} 
           lidar={lidar.overlay}
           onRightClick={handleRightClick} 
@@ -2392,13 +2417,18 @@ export default function Dashboard() {
       {/* ── Field in 3D (ArcGIS panel terrain tools) ── */}
       {lidar.view3d && <FieldView3D />}
 
-      {/* ── Camera Viewer ── */}
-      <CameraViewer
-        camera={activeCamera}
-        onClose={() => setActiveCamera(null)}
-        onLocate={(lat, lng) => setFlyToLocation({ lat, lng, ts: Date.now() })}
-        besideOi={showOi && !oiTheater}
-      />
+      {/* ── Camera wall: one camera, or up to eight side by side ── */}
+      {cameraWall.length > 0 && (
+        <CameraWall
+          cameras={cameraWall}
+          onClose={closeCamera}
+          onCloseAll={closeAllCameras}
+          onLocate={(lat, lng) => setFlyToLocation({ lat, lng, ts: Date.now() })}
+          besideOi={showOi && !oiTheater}
+          notice={wallNotice}
+          pulse={wallPulse}
+        />
+      )}
 
       {/* ── Entity Graph Panel ── */}
       {/* Guidance belongs over the map, where the clicking happens. */}

@@ -89,6 +89,15 @@ describe('the assist step after a camera look', () => {
     expect(seen[0].user).toContain('ATTACHED: the frame from the camera tool, in order: 1. Cam madrid-a2, 08:15 UTC');
   });
 
+  it('shows the frames of several cameras looked at together, up to four', async () => {
+    const seen: ChatRequest[] = [];
+    const cameras = ['c1', 'c2', 'c3', 'c4', 'c5'].map(id => ({ id, name: id }));
+    await assistStep(body({ cameras: [...cameras, { id: 'broken', error: 'The stream did not start playing' }] }), { provider: 'openai', key: KEY, model: 'gpt-5-mini' }, undefined, async req => { seen.push(req); return { text: '{"say":"ok","actions":[],"done":true}', input: 1, output: 1 }; });
+    expect(seen[0].images).toHaveLength(4);
+    // The last four that were read: the one that failed has no frame to show.
+    expect(seen[0].user).toContain('ATTACHED: the frames from the camera tool, in order: 1. Cam c2, 08:15 UTC; 2. Cam c3, 08:15 UTC; 3. Cam c4, 08:15 UTC; 4. Cam c5, 08:15 UTC.');
+  });
+
   it('sends counts alone to a model that does not, or when the frame is gone', async () => {
     const seen: ChatRequest[] = [];
     const chat = async (req: ChatRequest) => { seen.push(req); return { text: '{"say":"x","actions":[],"done":true}', input: 1, output: 1 }; };
@@ -137,6 +146,38 @@ describe('the camera tool', () => {
     const s = site();
     await runCall({ tool: 'camera', args: { id: 'a2', watch_seconds: 90 } }, s);
     expect(s.looked[0]).toMatchObject({ cam: { id: 'a2' }, watch: 60 });
+  });
+
+  it('looks through the nearest few at once, side by side, and adds them up', async () => {
+    const s = site();
+    s.data = () => ({ cameras: [...CAMS, { id: 'm30', name: 'M-30', lat: 40.43, lng: -3.69, stream_type: 'hls', stream_url: 'https://x/m30.m3u8' }] });
+    const out = await runCall({ tool: 'camera', args: { near: 'Madrid', count: 3, watch_seconds: 20 } }, s);
+    // The web player cannot be read and Far is out of reach: the two that can be are looked through together, nearest first.
+    expect(s.looked.map(l => [l.cam.id, l.watch])).toEqual([['m30', 20], ['a2', 20]]);
+    expect(out.result.ok).toBe(true);
+    expect(out.result.summary).toBe('2 cameras near Madrid, looked at together: 66 vehicles and 0 people in view in all. Busiest: M-30 (33)');
+    expect(out.result.data).toMatchObject({
+      in_all: { cameras: 2, vehicles: 66, in_view: { car: 62, truck: 4 } },
+      cameras: [{ id: 'm30', vehicles: 33 }, { id: 'a2', where: 'Madrid, Spain', vehicles: 33 }],
+    });
+    expect(out.card).toMatchObject({ kind: 'camera', title: '2 cameras near Madrid', items: [{ label: 'M-30' }, { label: 'A-2 km 3.29' }] });
+    // Framed to take in both, never closer than a street.
+    expect(s.flown[0][2]).toBeLessThanOrEqual(14);
+  });
+
+  it('opens several by id, skipping a web player and telling which could not be read', async () => {
+    const s = site();
+    s.camera = async (cam, watch) => {
+      s.looked.push({ cam, watch });
+      if (cam.id === 'far') throw new Error('The stream did not start playing');
+      return { analysis };
+    };
+    const out = await runCall({ tool: 'camera', args: { ids: ['a2', 'yt', 'far'] } }, s);
+    expect(s.looked.map(l => l.cam.id)).toEqual(['a2', 'far']);
+    expect(out.result.summary).toContain('1 cameras, looked at together: 33 vehicles');
+    expect(out.result.summary).toContain('1 could not be read. Skipped 1 web player');
+    expect(out.result.data).toMatchObject({ cameras: [{ id: 'a2', vehicles: 33 }, { id: 'far', error: 'The stream did not start playing' }] });
+    expect((await runCall({ tool: 'camera', args: { ids: 'nope,a2' } }, s)).result.summary).toContain('No camera with id "nope"');
   });
 
   it('says plainly when it cannot', async () => {
