@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GET, clearStreamCache, locateMississippi, locateWestVirginia } from './route';
+import { GET, clearStreamCache, locateMississippi, locateSeoul, locateWestVirginia } from './route';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -30,6 +30,32 @@ describe('locating a stream on its agency page', () => {
     const page = 'file: "https://vtc2.roadsummary.com/rtplive/CAM002/playlist.m3u8", other: "https://vtc1.roadsummary.com/rtplive/CAM001/playlist.m3u8"';
     expect(locateWestVirginia(page, 'CAM001')).toEqual({ stream: 'https://vtc1.roadsummary.com/rtplive/CAM001/playlist.m3u8' });
     expect(locateWestVirginia(page, 'CAM003')).toBeNull();
+  });
+});
+
+/** selectCctvInfo.do's answer for a camera (only the fields that matter). */
+const topis = (cctvId: string, hlsUrl: string | null) => JSON.stringify({ rows: [{ cctvId, hlsUrl }] });
+const SEOUL_113 = 'https://topiscctv1.eseoul.go.kr/edge6/ch113.stream/playlist.m3u8';
+
+describe('locating a Seoul stream', () => {
+  it("finds the camera's own stream on the city's or the police's server, and nothing else", () => {
+    expect(locateSeoul(topis('113', SEOUL_113), '113')).toEqual({ stream: SEOUL_113 });
+    expect(locateSeoul(topis('7', 'https://strm4.spatic.go.kr:443/live/539.stream/playlist.m3u8'), '7')?.stream).toBe('https://strm4.spatic.go.kr:443/live/539.stream/playlist.m3u8');
+    expect(locateSeoul(topis('114', SEOUL_113), '113')).toBeNull();
+    expect(locateSeoul(topis('113', 'https://elsewhere.example/edge6/ch113.stream/playlist.m3u8'), '113')).toBeNull();
+    expect(locateSeoul(topis('113', null), '113')).toBeNull();
+    expect(locateSeoul('<html>error</html>', '113')).toBeNull();
+    expect(locateSeoul('null', '113')).toBeNull();
+  });
+
+  it('asks the centre for one camera and redirects to its stream', async () => {
+    const fetch = vi.fn(async () => new Response(topis('113', SEOUL_113)));
+    vi.stubGlobal('fetch', fetch);
+    const res = await get('src=seoul&cam=113');
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(SEOUL_113);
+    expect(fetch).toHaveBeenCalledWith('https://topis.seoul.go.kr/map/selectCctvInfo.do', expect.objectContaining({ method: 'POST', body: 'camId=113&cctvSourceCd=HP' }));
+    expect((await get('src=seoul&cam=11%263')).status).toBe(400);
   });
 });
 

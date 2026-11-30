@@ -22,6 +22,10 @@ export const maxDuration = 15;
  *   /api/cctv/stream?src=ms&site=1&cam=010406          → the live HLS playlist
  *   /api/cctv/stream?src=ms&site=1&cam=010406&still=1  → a frame of it (JPEG)
  *   /api/cctv/stream?src=wv&cam=CAM001                 → the live HLS playlist
+ *   /api/cctv/stream?src=seoul&cam=113                 → the live HLS playlist
+ *
+ * Seoul (./seoul) is the same: its list has every camera but not the streams,
+ * and its map asks for a camera's stream when the camera is opened.
  */
 
 const UA = 'OSIRIS/5.0 (+https://osirisai.live)';
@@ -36,6 +40,8 @@ export interface Located {
 
 /** MDOT's Wowza frame addresses, the only thing a site page says about its streams. */
 const MDOT_FRAME = /https:\/\/(streaming[a-z0-9]*\.mdottraffic\.com)\/thumbnail\?application=([A-Za-z0-9_-]+)&(?:amp;)?streamname=([A-Za-z0-9_-]+)\.stream/g;
+/** Seoul's streams are on the city's server or the Seoul police's. */
+const SEOUL_STREAM = /^https:\/\/(?:topiscctv\d+\.eseoul\.go\.kr|strm\d+\.spatic\.go\.kr(?::443)?)\/[\w./-]+\/playlist\.m3u8$/;
 /** WV511's player names the stream outright. */
 const WV_STREAM = /https:\/\/(vtc\d+\.roadsummary\.com)\/rtplive\/([A-Za-z0-9_-]+)\/playlist\.m3u8/g;
 
@@ -57,10 +63,26 @@ export function locateWestVirginia(html: string, cam: string): Located | null {
   return m ? { stream: m[0] } : null;
 }
 
+/** TOPIS's answer for one camera → that camera's own stream, never another's. Exported for tests. */
+export function locateSeoul(body: string, cam: string): Located | null {
+  let rows: unknown;
+  try {
+    rows = (JSON.parse(body) as { rows?: unknown } | null)?.rows;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(rows)) return null;
+  const row = rows.find(r => String(r?.cctvId ?? '') === cam);
+  const stream = String(row?.hlsUrl ?? '').trim();
+  return SEOUL_STREAM.test(stream) ? { stream } : null;
+}
+
 interface Source {
   /** What a valid request names, checked before anything is fetched. */
   valid: (site: string, cam: string) => boolean;
   page: (site: string, cam: string) => string;
+  /** The form to post, for a page that is asked with one. */
+  form?: (cam: string) => string;
   locate: (html: string, cam: string) => Located | null;
 }
 
@@ -75,6 +97,13 @@ const SOURCES: Record<string, Source> = {
     page: (_site, cam) => `https://www.wv511.org/flowplayeri.aspx?CAMID=${cam}`,
     locate: locateWestVirginia,
   },
+  seoul: {
+    valid: (_site, cam) => /^\d{1,6}$/.test(cam),
+    page: () => 'https://topis.seoul.go.kr/map/selectCctvInfo.do',
+    // HP is the source code the centre's own web map asks with.
+    form: cam => `camId=${cam}&cctvSourceCd=HP`,
+    locate: locateSeoul,
+  },
 };
 
 const cache = new Map<string, { until: number; value: Located | null }>();
@@ -88,7 +117,11 @@ async function locate(src: Source, site: string, cam: string, key: string): Prom
   let value: Located | null = null;
   let ttl = FAILED_TTL_MS;
   try {
-    const res = await fetch(src.page(site, cam), { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(src.page(site, cam), {
+      ...(src.form && { method: 'POST', body: src.form(cam) }),
+      headers: { 'User-Agent': UA, Accept: src.form ? 'application/json' : 'text/html', ...(src.form && { 'Content-Type': 'application/x-www-form-urlencoded' }) },
+      signal: AbortSignal.timeout(10_000),
+    });
     if (res.ok) {
       value = src.locate(await res.text(), cam);
       if (value) ttl = FOUND_TTL_MS;

@@ -71,31 +71,40 @@ export function mapQldCamera(f: QldCameraFeature, kind: 'traffic' | 'flood'): Cc
   };
 }
 
+export interface PictureRules {
+  /** How old a picture may be. */
+  staleMs?: number;
+  /** Byte sizes of the agency's "camera unavailable" cards. */
+  cards?: ReadonlySet<number>;
+}
+
 /**
- * Whether a camera's picture is current. A picture that is gone, or older than
- * STALE_MS, is not; a check that fails on our side says nothing about the
+ * Whether a camera's picture is current. A picture that is gone, too old or a
+ * stand-in card is not; a check that fails on our side says nothing about the
  * camera, so it keeps its place.
  */
-async function isCurrent(cam: CctvCamera, now: number): Promise<boolean> {
+async function isCurrent(cam: CctvCamera, now: number, { staleMs = STALE_MS, cards }: PictureRules): Promise<boolean> {
   try {
     const res = await fetch(cam.feed_url!, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(3000) });
-    if (!res.ok) return false;
+    if (!res.ok || cards?.has(Number(res.headers.get('content-length')))) return false;
     const modified = Date.parse(res.headers.get('last-modified') ?? '');
-    return !Number.isFinite(modified) || now - modified < STALE_MS;
+    return !Number.isFinite(modified) || now - modified < staleMs;
   } catch {
     return true;
   }
 }
 
 /** The cameras whose pictures are current, checked CHECKS_AT_ONCE at a time for at most `budgetMs`. */
-export async function currentOnly(cams: CctvCamera[], now = Date.now(), budgetMs = CHECK_BUDGET_MS): Promise<CctvCamera[]> {
+export async function currentOnly(
+  cams: CctvCamera[], now = Date.now(), budgetMs = CHECK_BUDGET_MS, rules: PictureRules = {},
+): Promise<CctvCamera[]> {
   const keep = cams.map(() => true);
   const deadline = Date.now() + budgetMs;
   let next = 0;
   const worker = async () => {
     while (next < cams.length && Date.now() < deadline) {
       const i = next++;
-      keep[i] = await isCurrent(cams[i], now);
+      keep[i] = await isCurrent(cams[i], now, rules);
     }
   };
   await Promise.all(Array.from({ length: Math.min(CHECKS_AT_ONCE, cams.length) }, worker));
