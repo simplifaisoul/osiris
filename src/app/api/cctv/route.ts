@@ -86,6 +86,21 @@ import { fetchArlingtonCameras } from './arlington';
 import { fetchNewJerseyCameras } from './new-jersey';
 import { fetchScotlandCameras } from './scotland';
 import { fetchSouthAfricaCameras } from './south-africa';
+import { fetchJapanRoadCameras } from './japan-roads';
+import { fetchUsgsRiverCameras } from './usgs-rivers';
+import { fetchUsgsVolcanoCameras } from './usgs-volcanoes';
+import { fetchSeattleCameras } from './seattle';
+import { fetchKingCountyCameras } from './king-county';
+import { fetchNorthDakotaCameras } from './north-dakota';
+import { fetchLawrenceCameras } from './lawrence';
+import { fetchBeaufortCameras } from './beaufort';
+import { fetchSeoulCameras } from './seoul';
+import { fetchDaeguCameras } from './daegu';
+import { fetchSemarangCameras } from './semarang';
+import { fetchTallinnCameras } from './tallinn';
+import { fetchAndorraCameras } from './andorra';
+import { fetchDwdCameras } from './dwd';
+import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
   fetchAfricaLiveCameras,
@@ -437,6 +452,16 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'ohio': fetchOhioCameras,
   'new-mexico': fetchNewMexicoCameras,
   'arlington': fetchArlingtonCameras,
+  /* The city's own live cameras, and the county's and Kirkland's beside it;
+     WSDOT's, which the same layers repeat, come with 'us-west'. */
+  'seattle': fetchSeattleCameras,
+  'king-county': fetchKingCountyCameras,
+  'north-dakota': fetchNorthDakotaCameras,
+  'lawrence': fetchLawrenceCameras,
+  'beaufort': fetchBeaufortCameras,
+  /* The US Geological Survey's river and volcano cameras. */
+  'usgs-rivers': fetchUsgsRiverCameras,
+  'usgs-volcanoes': fetchUsgsVolcanoCameras,
   'ireland': fetchIrelandCameras,
   'scotland': fetchScotlandCameras,
   'south-africa': fetchSouthAfricaCameras,
@@ -469,6 +494,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'poland': fetchPolandCameras,
   'japan': fetchJapanCameras,
   'japan-rivers': fetchJapanRiverCameras,
+  'japan-roads': fetchJapanRoadCameras,
+  'seoul': fetchSeoulCameras,
+  'daegu': fetchDaeguCameras,
+  'semarang': fetchSemarangCameras,
   'switzerland': fetchSwitzerlandCameras,
   'finland': fetchFinlandCameras,
   'sweden': fetchSwedenCameras,
@@ -479,8 +508,11 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'thailand': fetchThailandCameras,
   'asia-live': fetchAsiaLiveCameras,
   'newzealand': fetchNewZealandCameras,
+  /* Horizons Regional Council's river and coast cameras; NZTA's are the roads. */
+  'horizons': fetchHorizonsCameras,
   'lithuania': fetchLithuaniaCameras,
   'estonia': fetchEstoniaCameras,
+  'tallinn': fetchTallinnCameras,
   'edmonton': fetchEdmontonCameras,
   'oregon': fetchOregonCameras,
   'michigan': fetchMichiganCameras,
@@ -516,6 +548,9 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   /* The city's own traffic cameras; the DGT feed behind 'spain' covers the national roads. */
   'madrid': fetchMadridCameras,
   'luxembourg': fetchLuxembourgCameras,
+  'andorra': fetchAndorraCameras,
+  /* The weather service's cameras; 'germany' has the country's broadcast ones. */
+  'dwd': fetchDwdCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -562,8 +597,9 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    cameras are 51 lists, about 13 MB together. Austin, like Queensland, reads
    the date on each of its ~820 pictures. Missouri waits up to 8s on each
    streaming server that does not answer. Madrid reads the date on each of its
-   ~360 pictures. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid']);
+   ~360 pictures, and Seattle and Semarang ask for each of their ~390 and ~75
+   playlists. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -879,6 +915,15 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 38.2 && lat < 42.4 && lng > -85.0 && lng < -80.3) regions.push('ohio');
   if (lat > 31.3 && lat < 37.05 && lng > -109.1 && lng < -103.0) regions.push('new-mexico');
   if (lat > 38.8 && lat < 38.95 && lng > -77.2 && lng < -77.0) regions.push('arlington');
+  if (lat > 47.45 && lat < 47.8 && lng > -122.5 && lng < -122.2) regions.push('seattle');
+  if (lat > 47.05 && lat < 47.85 && lng > -122.6 && lng < -121.0) regions.push('king-county');
+  if (lat > 45.8 && lat < 49.1 && lng > -104.2 && lng < -96.4) regions.push('north-dakota');
+  if (lat > 38.85 && lat < 39.1 && lng > -95.45 && lng < -95.1) regions.push('lawrence');
+  if (lat > 31.95 && lat < 33.0 && lng > -81.4 && lng < -80.3) regions.push('beaufort');
+  // USGS river cameras: the states, Alaska, Hawaii and Puerto Rico, and Guam
+  if (lat > 13 && lat < 72 && (lng < -60 || (lng > 144 && lng < 146))) regions.push('usgs-rivers');
+  // USGS volcano cameras: the Aleutians (across the date line), Alaska, the Cascades, Yellowstone and Hawaii
+  if (lat > 18 && lat < 72 && (lng < -109 || lng > 170)) regions.push('usgs-volcanoes');
   // Europe
   const inBulgaria = lat > 41 && lat < 44.5 && lng > 22 && lng < 29.5;
   const inGreece = lat > 34.5 && lat < 41.8 && lng > 19 && lng < 30;
@@ -912,13 +957,15 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (inItaly) regions.push('italy');
   if (inCzechia) regions.push('czechia');
   if (inSlovakia) regions.push('slovakia');
-  if (inGermany) regions.push('germany');
+  if (inGermany) regions.push('germany', 'dwd');
   if (inFrance) regions.push('france');
   if (inSpain) regions.push('spain');
   // Basque Country (Open Data Euskadi) — explicit, since the DGT feed behind 'spain' does not cover it
   if (lat > 42.4 && lat < 43.6 && lng > -3.6 && lng < -1.6) regions.push('basque');
   // Madrid's own city cameras, which the DGT feed does not carry either
   if (lat > 40.25 && lat < 40.65 && lng > -3.95 && lng < -3.5) regions.push('madrid');
+  // Andorra's roads, inside the 'spain' box
+  if (lat > 42.4 && lat < 42.7 && lng > 1.38 && lng < 1.82) regions.push('andorra');
   if (inPoland) regions.push('poland');
   if (inFinland) regions.push('finland');
   /* Not folded into inWesternEurope: Sweden's box overlaps Norway, and
@@ -926,7 +973,7 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 55.0 && lat < 69.2 && lng > 10.5 && lng < 24.3) regions.push('sweden');
   if (inIceland) regions.push('iceland');
   if (inLithuania) regions.push('lithuania');
-  if (inEstonia) regions.push('estonia');
+  if (inEstonia) regions.push('estonia', 'tallinn');
   // Luxembourg (CITA) — inside the broad 'europe' box, which carries none of its cameras
   if (lat > 49.4 && lat < 50.2 && lng > 5.7 && lng < 6.6) regions.push('luxembourg');
   // Ireland (TII) and Scotland (Traffic Scotland)
@@ -938,7 +985,12 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (inMiddleEast) regions.push('middle-east');
 
   // Japan
-  if (lat > 24 && lat < 46 && lng > 122 && lng < 154) regions.push('japan', 'japan-rivers');
+  if (lat > 24 && lat < 46 && lng > 122 && lng < 154) regions.push('japan', 'japan-rivers', 'japan-roads');
+
+  // Seoul and Daegu, and Semarang in Java: the cities' own live cameras
+  if (lat > 37.4 && lat < 37.75 && lng > 126.7 && lng < 127.25) regions.push('seoul');
+  if (lat > 35.55 && lat < 36.35 && lng > 128.3 && lng < 128.85) regions.push('daegu');
+  if (lat > -7.2 && lat < -6.85 && lng > 110.2 && lng < 110.6) regions.push('semarang');
 
   // Hong Kong
   if (lat > 22.1 && lat < 22.6 && lng > 113.8 && lng < 114.4) regions.push('hongkong');
@@ -964,6 +1016,7 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > -29.3 && lat < -9 && lng > 137.9 && lng < 154) regions.push('queensland');
   // New Zealand (NZTA)
   if (lat > -47.5 && lat < -34 && lng > 166 && lng < 179) regions.push('newzealand');
+  if (lat > -41.2 && lat < -38.4 && lng > 174.6 && lng < 177.0) regions.push('horizons');
   // South Africa (SANRAL)
   if (lat > -35 && lat < -22 && lng > 16.3 && lng < 33) regions.push('south-africa');
 

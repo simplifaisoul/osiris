@@ -11,11 +11,16 @@ const flushIO = () => vi.advanceTimersByTimeAsync(0);
 
 vi.mock('@/lib/stealthFetch', () => ({ stealthFetch: vi.fn(), stealthHeaders: vi.fn(() => ({})) }));
 /* Keep these cases on the live fetch path; a saved catalogue would answer
-   for them before any upstream was asked. */
-beforeEach(() => { process.env.OSIRIS_CCTV_SNAPSHOT = 'off'; vi.useFakeTimers(); vi.resetAllMocks(); clearSourceCache(); clearCctvRefreshes(); });
+   for them before any upstream was asked. The sources that use plain fetch
+   never answer here: asking for every region would otherwise reach dozens of
+   agencies over the network, and the cases would wait on their replies. */
+beforeEach(() => {
+  process.env.OSIRIS_CCTV_SNAPSHOT = 'off'; vi.useFakeTimers(); vi.resetAllMocks(); clearSourceCache(); clearCctvRefreshes();
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+});
 /* Drain first: a mock that never settles is holding a pool slot, and the pool
    is module state shared with the next case. */
-afterEach(async () => { await flushIO(); await vi.advanceTimersByTimeAsync(30_000); vi.useRealTimers(); });
+afterEach(async () => { await flushIO(); await vi.advanceTimersByTimeAsync(30_000); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('CCTV partial responses', () => {
   it('returns a completed region without scheduling unnecessary retries', async () => {

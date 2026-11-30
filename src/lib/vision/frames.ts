@@ -14,6 +14,7 @@ import { haversine } from '@/lib/geo';
 import { safeFetch } from '@/lib/ssrf-guard';
 import { currentFrameUrl as singaporeFrameUrl, FRAME_ROUTE as SINGAPORE_FRAME_ROUTE } from '@/app/api/cctv/singapore';
 import { currentFrameUrl as estoniaFrameUrl, FRAME_ROUTE as ESTONIA_FRAME_ROUTE } from '@/app/api/cctv/estonia';
+import { currentFrameUrl as japanRoadFrameUrl, FRAME_ROUTE as JAPAN_ROAD_FRAME_ROUTE } from '@/app/api/cctv/japan-roads';
 
 export interface CatalogueCamera {
   id: string;
@@ -34,13 +35,14 @@ interface Index { cameras: Map<string, CatalogueCamera>; stills: CatalogueCamera
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 /**
- * Singapore's and Estonia's picture links change with every picture, so those
- * cameras' feeds name the camera instead, and the link is looked up when the
- * frame is fetched.
+ * The picture links of Singapore, Estonia and Japan's roads change with every
+ * picture, so those cameras' feeds name the camera instead, and the link is
+ * looked up when the frame is fetched.
  */
 const LOOKED_UP: Array<[prefix: string, lookup: (id: string) => Promise<string | null>]> = [
   [`${SINGAPORE_FRAME_ROUTE}?`, singaporeFrameUrl],
   [`${ESTONIA_FRAME_ROUTE}?`, estoniaFrameUrl],
+  [`${JAPAN_ROAD_FRAME_ROUTE}?`, japanRoadFrameUrl],
 ];
 
 const httpUrl = (v: string) => (/^https?:\/\/[^\s]+$/i.test(v) ? v : undefined);
