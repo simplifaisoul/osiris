@@ -100,6 +100,7 @@ import { fetchSemarangCameras } from './semarang';
 import { fetchTallinnCameras } from './tallinn';
 import { fetchAndorraCameras } from './andorra';
 import { fetchDwdCameras } from './dwd';
+import { fetchDenmarkCameras } from './denmark';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -551,6 +552,7 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'andorra': fetchAndorraCameras,
   /* The weather service's cameras; 'germany' has the country's broadcast ones. */
   'dwd': fetchDwdCameras,
+  'denmark': fetchDenmarkCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -958,6 +960,8 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (inCzechia) regions.push('czechia');
   if (inSlovakia) regions.push('slovakia');
   if (inGermany) regions.push('germany', 'dwd');
+  // Denmark, beside the broad 'europe' box, which carries none of its cameras
+  if (lat > 54.5 && lat < 57.8 && lng > 8.0 && lng < 15.3) regions.push('denmark');
   if (inFrance) regions.push('france');
   if (inSpain) regions.push('spain');
   // Basque Country (Open Data Euskadi) — explicit, since the DGT feed behind 'spain' does not cover it
