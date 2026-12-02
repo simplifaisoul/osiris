@@ -75,6 +75,8 @@ export interface PopupCard {
   list?: { heading: string; items: ListItem[] };
   /** Trusted markup (an image or video the caller has already escaped). */
   media?: string;
+  /** Trusted markup for the picture across the top of the card (lib/popup-visuals). */
+  visual?: string;
   /** Provider name, shown in the footer. */
   source?: string;
   /** [lng, lat], shown in the footer. */
@@ -171,6 +173,7 @@ const present = (v: string) => v.trim() !== '' && v.trim() !== '—';
 export function popupCard(c: PopupCard): string {
   const parts: string[] = [];
 
+  if (c.visual) parts.push(c.visual);
   parts.push(`<header class="osp-head"><span class="osp-kind"><i></i>${esc(c.kind)}</span>${
     c.chip ? `<span class="osp-chip${toneClass(c.chip.tone)}">${esc(c.chip.text)}</span>` : ''}${
     c.when ? `<span class="osp-when">${esc(c.when)}</span>` : ''}</header>`);
@@ -214,7 +217,7 @@ export function popupCard(c: PopupCard): string {
     parts.push(`<footer class="osp-foot">${actions.map(a => `<a class="osp-link" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer">${esc(a.label)} ↗</a>`).join('')}</footer>`);
   }
 
-  return `<article class="osp${c.wide ? ' osp-wide-card' : ''}" style="--osp-accent:${esc(cssColor(c.accent))}">${parts.join('')}</article>`;
+  return `<article class="osp${c.wide ? ' osp-wide-card' : ''}${c.visual ? ' osp-has-visual' : ''}" style="--osp-accent:${esc(cssColor(c.accent))}">${parts.join('')}</article>`;
 }
 
 /** A colour a feed handed us is only used if it is plainly a colour. */
