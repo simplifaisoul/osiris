@@ -7,9 +7,9 @@
  * the `.osp-*` rules in globals.css. Every string is escaped here, so a layer
  * cannot forget to; the one way to pass markup through is `media`.
  *
- * The layer's own colour (the colour of the dot that was clicked) appears only
- * as the thin rule along the top, the kind marker and a scale's needle. Words
- * are in the editorial serif, figures in the app's mono.
+ * A card reads like the rest of the HUD: the app's mono, plain rows of label
+ * and value, and only the fields the feed filled in. The layer's own colour
+ * (the colour of the dot that was clicked) marks only the dot in the header.
  */
 
 export const esc = (s: unknown): string =>
@@ -28,7 +28,7 @@ export interface Stat {
   label: string;
   value: string;
   unit?: string;
-  /** A word under the figure: what the number means. */
+  /** A word after the figure, dimmer: what the number means (light, shallow). */
   hint?: string;
   tone?: Tone;
 }
@@ -37,21 +37,12 @@ export interface Fact {
   label: string;
   value: string;
   tone?: Tone;
+  /** A dimmer word after the value. */
+  hint?: string;
   /** Full-width row, for long values (an address, a list of ports). */
   wide?: boolean;
   /** The value is an address, hash or code: set in mono and allowed to break anywhere. */
   code?: boolean;
-}
-
-export interface Scale {
-  min: number;
-  max: number;
-  value: number;
-  /** Words under each end of the track. */
-  left: string;
-  right: string;
-  /** One line on where the value sits. */
-  caption?: string;
 }
 
 export interface ListItem {
@@ -76,11 +67,10 @@ export interface PopupCard {
   when?: string;
   title: string;
   subtitle?: string;
-  /** Up to four headline figures. */
+  /** The headline figures, shown first and brighter. */
   stats?: Stat[];
-  scale?: Scale;
   facts?: Fact[];
-  /** A sentence or two of plain-language context. */
+  /** One short caveat the data needs (a hand-kept list, a listing that is not an attack). */
   note?: string;
   list?: { heading: string; items: ListItem[] };
   /** Trusted markup (an image or video the caller has already escaped). */
@@ -174,47 +164,34 @@ export function hostOf(url: unknown): string {
   }
 }
 
+/** A value worth a row: not empty and not a placeholder dash. */
+const present = (v: string) => v.trim() !== '' && v.trim() !== '—';
+
 /** Builds a card's HTML. */
 export function popupCard(c: PopupCard): string {
   const parts: string[] = [];
 
-  const right = c.chip
-    ? `<span class="osp-chip${toneClass(c.chip.tone)}">${esc(c.chip.text)}</span>`
-    : '';
-  parts.push(`<header class="osp-head">
-    <span class="osp-kind"><i></i>${esc(c.kind)}</span>
-    ${c.when ? `<span class="osp-when">${esc(c.when)}</span>` : ''}${right}
-  </header>`);
+  parts.push(`<header class="osp-head"><span class="osp-kind"><i></i>${esc(c.kind)}</span>${
+    c.chip ? `<span class="osp-chip${toneClass(c.chip.tone)}">${esc(c.chip.text)}</span>` : ''}${
+    c.when ? `<span class="osp-when">${esc(c.when)}</span>` : ''}</header>`);
 
   parts.push(`<h3 class="osp-title">${esc(c.title)}</h3>`);
   if (c.subtitle) parts.push(`<p class="osp-sub">${esc(c.subtitle)}</p>`);
 
-  const stats = (c.stats ?? []).filter(s => s.value !== '').slice(0, 4);
-  if (stats.length) {
-    parts.push(`<div class="osp-stats" style="grid-template-columns:repeat(${stats.length},minmax(0,1fr))">${stats.map(s => `
-      <div class="osp-stat">
-        <span class="osp-label">${esc(s.label)}</span>
-        <span class="osp-figure${/[a-z]{3}/i.test(s.value) && s.value.length > 6 ? ' osp-word' : ''}${toneClass(s.tone)}">${esc(s.value)}${s.unit ? `<small>${esc(s.unit)}</small>` : ''}</span>
-        ${s.hint ? `<span class="osp-hint">${esc(s.hint)}</span>` : ''}
-      </div>`).join('')}
-    </div>`);
-  }
-
-  if (c.scale && Number.isFinite(c.scale.value) && c.scale.max > c.scale.min) {
-    const { min, max, value } = c.scale;
-    const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
-    parts.push(`<div class="osp-scale">
-      <div class="osp-track"><i style="left:${pct.toFixed(1)}%"></i></div>
-      <div class="osp-ends"><span>${esc(c.scale.left)}</span><span>${esc(c.scale.right)}</span></div>
-      ${c.scale.caption ? `<p class="osp-caption">${esc(c.scale.caption)}</p>` : ''}
-    </div>`);
-  }
-
-  const facts = (c.facts ?? []).filter(f => f.value !== '');
-  if (facts.length) {
-    parts.push(`<dl class="osp-facts">${facts.map(f => `
-      <div class="${f.wide ? 'osp-wide' : ''}"><dt>${esc(f.label)}</dt><dd class="${f.code ? 'osp-code' : ''}${toneClass(f.tone)}">${esc(f.value)}</dd></div>`).join('')}
-    </dl>`);
+  // One list of label and value rows: the headline figures first, then the
+  // details, then where it is and who reports it. A field with no data has no row.
+  const where = c.coords ? formatCoords(c.coords[0], c.coords[1]) : '';
+  const rows: { label: string; value: string; hint?: string; tone?: Tone; key?: boolean; code?: boolean; wide?: boolean }[] = [
+    ...(c.stats ?? []).filter(s => present(s.value)).map(s => ({ label: s.label, value: s.unit ? `${s.value} ${s.unit}` : s.value, hint: s.hint, tone: s.tone, key: true })),
+    ...(c.facts ?? []).filter(f => present(f.value)),
+    ...(where ? [{ label: 'Position', value: where }] : []),
+    ...(c.source ? [{ label: 'Source', value: c.source }] : []),
+  ];
+  if (rows.length) {
+    parts.push(`<dl class="osp-rows">${rows.map(r => {
+      const cls = [r.key ? 'osp-key' : '', r.code ? 'osp-code' : '', r.tone ? `osp-t-${r.tone}` : ''].filter(Boolean).join(' ');
+      return `<div${r.wide ? ' class="osp-wide"' : ''}><dt>${esc(r.label)}</dt><dd${cls ? ` class="${cls}"` : ''}>${esc(r.value)}${r.hint ? ` <em>${esc(r.hint)}</em>` : ''}</dd></div>`;
+    }).join('')}</dl>`);
   }
 
   if (c.media) parts.push(`<div class="osp-media">${c.media}</div>`);
@@ -233,12 +210,8 @@ export function popupCard(c: PopupCard): string {
   if (c.note) parts.push(`<p class="osp-note">${esc(c.note)}</p>`);
 
   const actions = (c.actions ?? []).map(a => ({ ...a, href: safeUrl(a.href) })).filter(a => a.href);
-  const where = c.coords ? formatCoords(c.coords[0], c.coords[1]) : '';
-  if (c.source || where || actions.length) {
-    parts.push(`<footer class="osp-foot">
-      ${c.source || where ? `<div class="osp-prov">${c.source ? `<span>${esc(c.source)}</span>` : ''}${where ? `<span>${esc(where)}</span>` : ''}</div>` : ''}
-      ${actions.length ? `<div class="osp-actions">${actions.map((a, i) => `<a class="osp-btn${i === 0 ? ' osp-primary' : ''}" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer">${esc(a.label)}<span aria-hidden="true">↗</span></a>`).join('')}</div>` : ''}
-    </footer>`);
+  if (actions.length) {
+    parts.push(`<footer class="osp-foot">${actions.map(a => `<a class="osp-link" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer">${esc(a.label)} ↗</a>`).join('')}</footer>`);
   }
 
   return `<article class="osp${c.wide ? ' osp-wide-card' : ''}" style="--osp-accent:${esc(cssColor(c.accent))}">${parts.join('')}</article>`;
@@ -291,23 +264,23 @@ export function compassPoint(deg: unknown): string {
 /* ── What the numbers mean ─────────────────────────────────────────────── */
 
 /** USGS magnitude classes. */
-export function magnitudeClass(m: number): { word: string; meaning: string } {
-  if (!Number.isFinite(m)) return { word: '', meaning: '' };
-  if (m >= 8) return { word: 'Great', meaning: 'Can destroy communities near the epicentre.' };
-  if (m >= 7) return { word: 'Major', meaning: 'Serious damage over large areas.' };
-  if (m >= 6) return { word: 'Strong', meaning: 'Can cause heavy damage in populated areas.' };
-  if (m >= 5) return { word: 'Moderate', meaning: 'Felt widely; slight damage to weaker buildings.' };
-  if (m >= 4) return { word: 'Light', meaning: 'Felt by most people nearby; damage is rare.' };
-  if (m >= 2) return { word: 'Minor', meaning: 'Felt by some people; no damage.' };
-  return { word: 'Micro', meaning: 'Recorded by instruments, rarely felt.' };
+export function magnitudeClass(m: number): string {
+  if (!Number.isFinite(m)) return '';
+  if (m >= 8) return 'great';
+  if (m >= 7) return 'major';
+  if (m >= 6) return 'strong';
+  if (m >= 5) return 'moderate';
+  if (m >= 4) return 'light';
+  if (m >= 2) return 'minor';
+  return 'micro';
 }
 
 /** Seismologists' depth bands. */
 export function depthClass(km: number): string {
   if (!Number.isFinite(km)) return '';
-  if (km < 70) return 'Shallow';
-  if (km < 300) return 'Intermediate';
-  return 'Deep';
+  if (km < 70) return 'shallow';
+  if (km < 300) return 'intermediate';
+  return 'deep';
 }
 
 /** CAMEO root event codes, the top level of GDELT's event taxonomy. */

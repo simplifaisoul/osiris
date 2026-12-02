@@ -33,7 +33,7 @@ describe('popupCard', () => {
     });
     expect(html).not.toContain('javascript:');
     expect(html).toContain('href="https://example.org/"');
-    expect(html.match(/osp-btn/g)).toHaveLength(1);
+    expect(html.match(/osp-link/g)).toHaveLength(1);
   });
 
   it('refuses an accent that is not a colour', () => {
@@ -41,22 +41,22 @@ describe('popupCard', () => {
     expect(html).toContain('--osp-accent:#D4AF37');
   });
 
-  it('leaves out empty sections and empty values', () => {
-    const html = popupCard({ accent: '#000', kind: 'K', title: 'T', stats: [{ label: 'S', value: '' }], facts: [{ label: 'F', value: '' }] });
-    expect(html).not.toContain('osp-stats');
-    expect(html).not.toContain('osp-facts');
+  it('gives a field with no data no row', () => {
+    const html = popupCard({ accent: '#000', kind: 'K', title: 'T', stats: [{ label: 'S', value: '' }, { label: 'D', value: '—' }], facts: [{ label: 'F', value: ' ' }] });
+    expect(html).not.toContain('osp-rows');
     expect(html).not.toContain('osp-foot');
   });
 
-  it('places the scale needle and clamps it to the track', () => {
-    expect(popupCard({ accent: '#000', kind: 'K', title: 'T', scale: { min: -10, max: 10, value: 0, left: 'a', right: 'b' } })).toContain('left:50.0%');
-    expect(popupCard({ accent: '#000', kind: 'K', title: 'T', scale: { min: 0, max: 9, value: 12, left: 'a', right: 'b' } })).toContain('left:100.0%');
-  });
-
-  it('shows coordinates and the provider in the footer', () => {
-    const html = popupCard({ accent: '#000', kind: 'K', title: 'T', source: 'USGS', coords: [56.58, 38.838] });
+  it('lists figures first, then details, then position and source', () => {
+    const html = popupCard({
+      accent: '#000', kind: 'K', title: 'T', source: 'USGS', coords: [56.58, 38.838],
+      stats: [{ label: 'Depth', value: '29', unit: 'km', hint: 'shallow' }],
+      facts: [{ label: 'Event ID', value: 'us6000', code: true }],
+    });
+    const at = ['Depth', 'Event ID', 'Position', 'Source'].map(l => html.indexOf('<dt>' + l + '</dt>'));
+    expect(at.every((v, i) => v > 0 && (i === 0 || v > at[i - 1]))).toBe(true);
+    expect(html).toContain('<dd class="osp-key">29 km <em>shallow</em></dd>');
     expect(html).toContain('38.838° N, 56.580° E');
-    expect(html).toContain('USGS');
   });
 });
 
@@ -106,13 +106,13 @@ describe('helpers', () => {
   });
 
   it('classifies magnitude and depth', () => {
-    expect(magnitudeClass(4.3).word).toBe('Light');
-    expect(magnitudeClass(6.8).word).toBe('Strong');
-    expect(magnitudeClass(8.1).word).toBe('Great');
-    expect(magnitudeClass(1.2).word).toBe('Micro');
-    expect(depthClass(10)).toBe('Shallow');
-    expect(depthClass(138.6)).toBe('Intermediate');
-    expect(depthClass(550)).toBe('Deep');
+    expect(magnitudeClass(4.3)).toBe('light');
+    expect(magnitudeClass(6.8)).toBe('strong');
+    expect(magnitudeClass(8.1)).toBe('great');
+    expect(magnitudeClass(1.2)).toBe('micro');
+    expect(depthClass(10)).toBe('shallow');
+    expect(depthClass(138.6)).toBe('intermediate');
+    expect(depthClass(550)).toBe('deep');
   });
 
   it('reads FIRMS fields', () => {

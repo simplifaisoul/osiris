@@ -18,7 +18,7 @@ import { arrivalBeacons } from '@/lib/malware-intel';
 import { ALERT_KINDS, timeAgo, type AlertKind } from '@/lib/alert-digest';
 import {
   ago, CAMEO_ROOTS, compactNumber, compassPoint, countryName, depthClass, esc, fireConfidence, firmsSatellite, firmsTime,
-  formatCoords, formatDuration, formatUtc, hostOf, magnitudeClass, popupCard, relativeTime, safeUrl, splitFigure,
+  formatDuration, formatUtc, hostOf, magnitudeClass, popupCard, relativeTime, safeUrl, splitFigure,
   titleCase, toTime, toneWord, type Fact, type Stat, type Tone,
 } from '@/lib/map-popup';
 import SatelliteCard, { type SatelliteDetail } from '@/components/SatelliteCard';
@@ -1198,25 +1198,24 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         accent: '#FF9500',
         kind,
         when: ago(p.time),
-        chip: tsunami ? { text: 'Tsunami flag', tone: 'red' } : alert ? { text: `PAGER ${p.alert}`, tone: alert[0] } : undefined,
+        chip: tsunami ? { text: 'Tsunami flag', tone: 'red' } : undefined,
         title: p.place || 'Unnamed location',
         subtitle: formatUtc(p.time) || undefined,
         stats: [
-          { label: 'Magnitude', value: Number.isFinite(mag) ? mag.toFixed(1) : '—', hint: cls.word },
+          { label: 'Magnitude', value: Number.isFinite(mag) ? mag.toFixed(1) : '—', hint: cls },
           { label: 'Depth', value: Number.isFinite(depth) ? depth.toFixed(depth < 10 ? 1 : 0) : '—', unit: 'km', hint: depthClass(depth) },
-          { label: 'Felt reports', value: felt > 0 ? felt.toLocaleString('en') : '—', hint: felt > 0 ? 'people' : 'none yet' },
+          { label: 'Felt reports', value: felt > 0 ? felt.toLocaleString('en') : '' },
         ],
-        scale: Number.isFinite(mag) ? { min: 0, max: 9, value: mag, left: '0 · micro', right: 'great · 9', caption: cls.meaning } : undefined,
         facts: [
-          { label: 'Tsunami', value: tsunami ? 'Flagged — check tsunami.gov' : 'No tsunami flag', tone: tsunami ? 'red' : undefined },
-          { label: 'Impact estimate', value: alert ? alert[1] : 'Not issued' },
+          { label: 'Tsunami', value: tsunami ? 'Flagged by USGS' : '', tone: 'red' },
+          { label: 'PAGER', value: alert ? `${String(p.alert)}: ${alert[1].toLowerCase()}` : '', tone: alert?.[0] },
           ...(bas ? [] : [{ label: 'Event ID', value: String(p.id ?? ''), code: true }]),
         ],
         source: bas ? 'NIGGG-BAS · Bulgaria' : 'USGS',
         coords,
         actions: bas
           ? [{ label: 'NIGGG-BAS', href: page }]
-          : [{ label: 'USGS event', href: page }, { label: 'Felt it?', href: `${page.replace(/\/$/, '')}/tellus` }],
+          : [{ label: 'USGS event page', href: page }, { label: 'Report shaking', href: `${page.replace(/\/$/, '')}/tellus` }],
       }));
     });
 
@@ -1320,7 +1319,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           chip: { text: 'Open event', tone: 'orange' },
           title: String(p.title || 'Volcanic activity').replace(/^\[VOLCANO\]\s*/i, ''),
           subtitle: p.date ? `Last reported ${formatUtc(p.date).replace(/, 00:00 UTC$/, '')}` : undefined,
-          note: 'An eruption NASA’s Earth Observatory Natural Event Tracker lists as open. Ash and gas can drift hundreds of kilometres from the vent.',
           source: 'NASA EONET',
           coords,
           actions: [satelliteView(coords[0], coords[1], 12), firms],
@@ -1349,7 +1347,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         title: size,
         subtitle: instrument && satellite ? `Seen by ${instrument} on the ${satellite} satellite` : instrument ? `Seen by ${instrument}` : undefined,
         stats: [
-          { label: 'Fire power', value: Number.isFinite(frp) ? (frp < 10 ? frp.toFixed(1) : Math.round(frp).toLocaleString('en')) : '—', unit: 'MW', hint: 'radiative' },
+          { label: 'Fire power', value: Number.isFinite(frp) ? (frp < 10 ? frp.toFixed(1) : Math.round(frp).toLocaleString('en')) : '—', unit: 'MW' },
           { label: 'Brightness', value: Number.isFinite(kelvin) && kelvin > 0 ? Math.round(kelvin).toString() : '—', unit: 'K', hint: Number.isFinite(kelvin) && kelvin > 0 ? `${Math.round(kelvin - 273.15)} °C` : undefined },
           { label: 'Confidence', value: fireConfidence(p.confidence) || '—' },
         ],
@@ -1357,7 +1355,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Detected', value: formatUtc(at) },
           { label: 'Pixel size', value: viirs ? 'About 375 m' : modis ? 'About 1 km' : '' },
         ],
-        note: 'A pixel the satellite saw burning hotter than its surroundings: a wildfire, a crop or forest burn, a gas flare or a hot industrial site. NASA publishes these within about three hours of the pass.',
         source: 'NASA FIRMS',
         coords,
         actions: [firms, satelliteView(coords[0], coords[1])],
@@ -1382,17 +1379,17 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         title: p.malware || 'Unclassified payload',
         subtitle: [p.as_name, place].filter(Boolean).join(' · ') || undefined,
         stats: [
-          { label: 'Listings', value: String(listings), hint: listings === 1 ? 'one feed' : 'feeds and entries' },
-          { label: 'Same family', value: String(kin), hint: kin === 1 ? 'host on the map' : 'hosts on the map' },
+          { label: 'Listings', value: String(listings) },
+          { label: 'Hosts in family', value: String(kin) },
         ],
         facts: [
           { label: 'Address', value: `${p.ip ?? ''}${p.port ? `:${p.port}` : ''}`, code: true, wide: true },
           { label: 'Network', value: p.asn ? `AS${p.asn}` : '' },
-          { label: 'Hosted in', value: place || 'Not reported' },
+          { label: 'Hosted in', value: place },
           { label: 'First listed', value: formatUtc(p.first_seen) || p.first_seen || '' },
           { label: 'Last listed', value: formatUtc(p.last_seen) || p.last_seen || '' },
         ],
-        note: `${kin > 1 ? `${kin} hosts on the map run ${p.malware}; the arcs join them. ` : ''}A listing on a threat feed, not an observed attack.`,
+        note: 'Listed on a threat feed, not an observed attack.',
         source: p.source || 'Threat feed',
         coords,
         actions: [{ label: 'Source record', href: p.reference }],
@@ -1423,14 +1420,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         stats: [
           { label: 'Goldstein', value: Number.isFinite(goldstein) ? signed(goldstein) : '—', tone: goldstein < 0 ? 'red' : goldstein > 0 ? 'green' : undefined, hint: goldstein < 0 ? 'destabilising' : goldstein > 0 ? 'stabilising' : 'neutral' },
           { label: 'Tone', value: Number.isFinite(tone) ? signed(tone) : '—', hint: toneWord(tone).replace(' coverage', '').toLowerCase() || undefined },
-          { label: 'Articles', value: Number.isFinite(articles) ? articles.toLocaleString('en') : '—', hint: Number.isFinite(sources) && sources > 0 ? `${sources} source${sources === 1 ? '' : 's'}` : undefined },
+          { label: 'Articles', value: Number.isFinite(articles) ? articles.toLocaleString('en') : '—', hint: Number.isFinite(sources) && sources > 0 ? `from ${sources} source${sources === 1 ? '' : 's'}` : undefined },
         ],
-        scale: Number.isFinite(goldstein) ? { min: -10, max: 10, value: goldstein, left: '−10 conflict', right: 'cooperation +10', caption: 'Goldstein rates the kind of event by its likely effect on a country’s stability.' } : undefined,
         facts: [
           { label: 'Reported by', value: hostOf(p.url) },
           { label: 'Recorded', value: formatUtc(p.date) },
         ],
-        note: 'GDELT reads news coverage worldwide and codes who did what to whom; the place is where the reporting says it happened.',
         source: 'GDELT 2.0',
         coords,
         actions: [{ label: 'Source article', href: p.url }],
@@ -1457,12 +1452,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         ],
         facts: [
           { label: 'Scope', value: p.scope || 'Nationwide', wide: true },
-          { label: 'Cause', value: p.cause || 'Not stated' },
+          { label: 'Cause', value: p.cause || '' },
           { label: 'Type', value: p.event_type ? titleCase(String(p.event_type).replace(/_/g, ' ')) : '' },
           { label: 'Started', value: formatUtc(p.start) },
           { label: 'Ended', value: end ? formatUtc(end) : ongoing ? 'Still ongoing' : '' },
         ],
-        note: 'Cloudflare Radar flags an outage when traffic from a country or network drops well below its normal level.',
         source: 'Cloudflare Radar',
         coords,
         actions: [{ label: 'Radar detail', href: p.url }],
@@ -1485,8 +1479,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Share', value: Number.isFinite(share) ? share.toFixed(share < 10 ? 1 : 0) : '—', unit: '%', hint: 'of all L3 attacks', tone: 'red' },
           { label: 'Country', value: String(p.country || '—').toUpperCase() },
         ],
-        scale: Number.isFinite(share) ? { min: 0, max: 50, value: share, left: '0%', right: '50%' } : undefined,
-        note: 'The share of the layer 3 attack traffic Cloudflare observed coming from this country. It is placed by where the packets came from, often hijacked machines, not by who directs them.',
+        note: 'Placed by where the packets came from, often hijacked machines.',
         source: 'Cloudflare Radar',
         coords,
         actions: /^[a-z]{2}$/.test(code) ? [{ label: 'Radar country page', href: `https://radar.cloudflare.com/${code}` }] : [],
@@ -1532,22 +1525,21 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         accent: kindColor,
         kind: kindLabel,
         when: p.kind === 'drought' ? undefined : ago(p.from),
-        chip: level ? { text: `${p.alert} alert`, tone: level[0] } : undefined,
         title,
         // A drought's description only repeats its alert level; its countries say more.
         subtitle: (p.kind === 'drought' && countries ? countries : p.description || p.name) || undefined,
         stats: [
           { label: 'Alert', value: p.alert ? String(p.alert) : '—', tone: level?.[0], hint: level?.[1] },
           { label: 'Duration', value: weeks > 0 ? String(weeks) : span ? span.split(' ').slice(0, 2).join(' ') : '—', unit: weeks > 0 ? (weeks === 1 ? 'week' : 'weeks') : undefined },
-          { label: 'Population', value: people > 0 ? compactNumber(people) : '—', hint: people > 0 ? (String(p.population || '').replace(/^[\d.,]+\s*(million|thousand)?\s*/i, '') || 'exposed') : 'not estimated' },
+          { label: 'Population', value: people > 0 ? compactNumber(people) : '', hint: people > 0 ? (String(p.population || '').replace(/^[\d.,]+\s*(million|thousand)?\s*/i, '') || 'exposed') : undefined },
         ],
         facts: [
-          { label: 'GDACS impact', value: p.severity || '', wide: true },
+          // GDACS writes areas as bare digits and km2: 1477565 km2 → 1,477,565 km².
+          { label: 'GDACS impact', value: String(p.severity || '').replace(/d{4,}/g, d => Number(d).toLocaleString('en')).replace(/km2/g, 'km²'), wide: true },
           { label: 'From', value: formatUtc(p.from).replace(/, 00:00 UTC$/, '') },
           { label: 'To', value: formatUtc(p.to).replace(/, 00:00 UTC$/, '') },
           { label: 'Status', value: p.current === undefined ? '' : yes(p.current) ? 'Current' : 'No longer current' },
         ],
-        note: 'GDACS, run by the UN and the European Commission, rates each disaster by its likely humanitarian impact: green low, orange moderate, red severe enough to need international help.',
         source: 'GDACS · EU JRC',
         coords,
         actions: [{ label: 'GDACS report', href: p.url }],
@@ -1570,11 +1562,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         title: titleCase(p.label || 'Conflict zone'),
         subtitle: p.description || undefined,
         stats: [
-          { label: 'Severity', value: titleCase(p.severity || 'unknown'), tone: sevTone },
-          { label: 'In the news', value: String(count), hint: count === 1 ? 'headline now' : 'headlines now' },
+          { label: 'Headlines', value: count > 0 ? String(count) : '' },
         ],
         list: { heading: 'Headlines that mention it', items: headlines.map(h => ({ text: h.title || '', href: h.url, meta: [h.source, relativeTime(h.published)].filter(Boolean).join(' · ') })) },
-        note: 'The zone and its severity come from a list OSIRIS keeps by hand, not a live measurement. The headlines are live.',
+        note: count > 0 ? 'Zone and severity are kept by hand; the headlines are live.' : 'Zone and severity are kept by hand.',
         source: 'OSIRIS watch list',
         coords,
         actions: [{ label: 'Live map', href: p.sourceUrl }],
@@ -1629,8 +1620,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const posted = p.status === 'reported';
       const c = p.status === 'online' ? '#FF6D00' : posted ? '#FFAB40' : '#8A8880';
       const place = p.location_precision === 'city'
-        ? 'The marker sits at the address’s own geolocation, at city level.'
-        : 'The marker sits at the hosting country’s centre, not at the host.';
+        ? 'Placed at city level.'
+        : 'Placed at the hosting country’s centre, not the host.';
       popup(coords, popupCard({
         accent: c,
         kind: posted ? 'REPORTED C2 SERVER' : 'BOTNET C2 SERVER',
@@ -1639,12 +1630,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         subtitle: p.hostname || undefined,
         facts: [
           { label: 'C2 address', value: `${p.ip || '—'}${p.port ? `:${p.port}` : ''}`, code: true, wide: true },
-          { label: 'Hosted in', value: [p.city, p.country].filter(Boolean).join(', ') || 'Not reported' },
+          { label: 'Hosted in', value: [p.city, p.country].filter(Boolean).join(', ') },
           { label: 'Network', value: p.as_number ? `AS${p.as_number}` : '—' },
-          { label: posted ? 'Reported' : 'First seen', value: formatUtc(p.first_seen) || p.first_seen || 'Not reported' },
-          { label: posted ? 'Reported by' : 'Last online', value: posted ? (p.reporter ? `@${p.reporter}` : 'Not named') : (formatUtc(p.last_online) || p.last_online || 'Not reported') },
+          { label: posted ? 'Reported' : 'First seen', value: formatUtc(p.first_seen) || p.first_seen || '' },
+          { label: posted ? 'Reported by' : 'Last online', value: posted ? (p.reporter ? `@${p.reporter}` : '') : (formatUtc(p.last_online) || p.last_online || '') },
         ],
-        note: `${posted ? 'A researcher’s report, not an observed attack.' : 'A blocklist entry, not an observed attack.'} ${place}`,
+        note: `${posted ? 'A researcher’s report' : 'A blocklist entry'}, not an observed attack. ${place}`,
         source: posted ? 'Post on X' : 'abuse.ch Feodo Tracker',
         coords,
         actions: [{ label: posted ? 'The post' : 'Feodo Tracker', href: p.reference || p.source_url || 'https://feodotracker.abuse.ch/browse/' }],
@@ -1680,7 +1671,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Network', value: known(p.as), wide: true },
           { label: 'Type', value: self || ble ? '' : titleCase(String(p.type || '').replace(/_/g, ' ')) },
         ],
-        note: isIp ? 'IP geolocation finds where the network is registered, usually a city, not the device itself.' : undefined,
         source: ble ? 'Bluetooth scan' : 'OSIRIS Recon',
         coords,
         actions: isIp ? [{ label: 'Shodan host', href: `https://www.shodan.io/host/${encodeURIComponent(p.id)}` }] : [],
@@ -1698,7 +1688,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popup(coords, popupCard({
         accent: color,
         kind: 'SUPPLIER',
-        chip: p.risk_level ? { text: `${p.risk_level} risk`, tone: riskTone } : undefined,
         title: p.name || 'Unnamed supplier',
         subtitle: [p.category, [p.city, p.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined,
         stats: [
@@ -1726,7 +1715,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popup(coords, popupCard({
         accent: typeof p.color === 'string' ? p.color : '#FF3D3D',
         kind: String(p.device_type || 'Device').toUpperCase(),
-        chip: p.risk_level ? { text: `${p.risk_level} risk`, tone: riskTone } : undefined,
         title: p.ip || 'Unknown host',
         subtitle: hostnames.length ? hostnames.slice(0, 3).join(', ') : undefined,
         stats: [
@@ -1738,8 +1726,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Ports', value: ports.slice(0, 24).join(', ') + (ports.length > 24 ? ` +${ports.length - 24}` : ''), code: true, wide: true },
           { label: 'Tags', value: tags.join(', '), wide: true },
         ],
-        list: { heading: 'Vulnerabilities', items: vulns.slice(0, 6).map(v => ({ text: String(v), href: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(String(v))}`, meta: 'NVD' })) },
-        note: 'Ports and CVEs come from Shodan’s last crawl of this address. A listed CVE matches the software version seen, not a confirmed exploit.',
+        list: { heading: 'Vulnerabilities', items: vulns.slice(0, 6).map(v => ({ text: String(v), href: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(String(v))}` })) },
+        note: 'CVEs are matched by software version, not confirmed.',
         source: 'Shodan InternetDB',
         coords,
         actions: p.ip ? [{ label: 'Shodan host', href: `https://www.shodan.io/host/${encodeURIComponent(p.ip)}` }] : [],
@@ -1790,8 +1778,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Dose rate', value: Number.isFinite(reading) ? Math.round(reading).toLocaleString('en') : '—', unit: 'nSv/h', tone, hint: Number.isFinite(reading) ? `${(reading / 1000).toFixed(2)} µSv/h` : undefined },
           { label: 'Network', value: p.network || '—' },
         ],
-        scale: Number.isFinite(reading) ? { min: 0, max: 1000, value: reading, left: '0', right: '1,000 nSv/h' } : undefined,
-        note: 'Natural outdoor background is usually between about 50 and 200 nSv/h; rain, altitude and local rock can lift it for a while.',
         source: p.network || 'Radiation network',
         coords,
       }));
@@ -1813,16 +1799,14 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         when: ago(p.timestamp) ? `fix ${ago(p.timestamp)}` : undefined,
         chip: p.flag ? { text: `Flag ${p.flag}` } : undefined,
         title: p.name || 'Unidentified vessel',
-        subtitle: p.destination ? `Bound for ${p.destination}` : 'Destination not broadcast',
+        subtitle: p.destination ? `Bound for ${p.destination}` : undefined,
         stats: [
-          { label: 'Speed', value: Number.isFinite(speed) ? speed.toFixed(1) : '—', unit: 'kn', hint: Number.isFinite(speed) ? (moving ? 'under way' : 'stopped or at anchor') : undefined },
+          { label: 'Speed', value: Number.isFinite(speed) ? speed.toFixed(1) : '—', unit: 'kn', hint: Number.isFinite(speed) ? (moving ? 'under way' : 'stopped') : undefined },
           { label: 'Heading', value: Number.isFinite(heading) && heading < 360 ? `${Math.round(heading)}°` : '—', hint: Number.isFinite(heading) && heading < 360 ? compassPoint(heading) : undefined },
         ],
         facts: [
           { label: 'MMSI', value: mmsi, code: true },
-          { label: 'Position', value: formatCoords(coords[0], coords[1], 4) },
         ],
-        note: 'Position, speed and course from the ship’s own AIS transponder. Ships can switch AIS off or broadcast a false position.',
         source: 'AIS',
         coords,
         actions: mmsi ? [{ label: 'MarineTraffic', href: `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${mmsi}` }] : [],
@@ -1861,7 +1845,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           : [{ label: 'Severity', value: titleCase(p.severity || 'low'), tone: sevTone }];
       const facts: Fact[] = [
         { label: nws ? 'Issued' : 'Reported', value: formatUtc(p.date) },
-        { label: 'Expires', value: expires ? `${formatUtc(expires)} (${relativeTime(expires)})` : '' },
+        { label: 'Expires', value: expires ? relativeTime(expires) : '', hint: expires ? formatUtc(expires).split(', ').pop() : undefined },
         { label: 'Issued by', value: p.issuer ? String(p.issuer) : '', wide: true },
         { label: 'Impact', value: gdacs && p.impact ? String(p.impact) : '', wide: true },
         // The first area is the subtitle; the full list only when there are more.
@@ -1871,12 +1855,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         accent: '#E040FB',
         kind: nws ? 'NWS ALERT' : gdacs ? 'GDACS ALERT' : 'NATURAL EVENT',
         when: ago(p.date),
-        chip: nws && expires && expires < Date.now() ? { text: 'Expired', tone: 'muted' } : level ? { text: gdacs ? `${level} alert` : level, tone: levelTone } : undefined,
+        chip: nws && expires && expires < Date.now() ? { text: 'Expired', tone: 'muted' } : undefined,
         title: nws ? (p.type || 'Weather alert') : gdacs ? (area || p.title || p.type || 'Event') : (p.title || p.type || 'Natural event'),
         subtitle: nws ? (area.split(';')[0] || undefined) : gdacs ? (p.type || undefined) : (p.type && p.type !== p.title ? p.type : undefined),
         stats,
         facts,
-        note: gdacs ? 'GDACS rates each disaster by its likely humanitarian impact: green low, orange moderate, red severe.' : undefined,
         source: nws ? 'National Weather Service' : gdacs ? 'GDACS · EU JRC' : 'NASA EONET',
         coords,
         actions: nws
@@ -1920,7 +1903,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         subtitle: [p.city, p.country].filter(Boolean).join(', ') || undefined,
         stats: [
           { label: 'Reactors', value: p.reactors ? String(p.reactors) : '—' },
-          { label: 'Capacity', value: mwe > 0 ? mwe.toLocaleString('en') : '—', unit: mwe > 0 ? 'MWe' : undefined, hint: mwe > 0 ? 'electrical' : undefined },
+          { label: 'Capacity', value: mwe > 0 ? mwe.toLocaleString('en') : '—', unit: mwe > 0 ? 'MWe' : undefined, },
         ],
         facts: [
           { label: 'Owner / operator', value: p.owner ? String(p.owner) : '', wide: true },
@@ -1949,10 +1932,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const live = ais && Number.isFinite(nearby);
       const congestion: Record<string, Tone> = { NORMAL: 'green', CONGESTED: 'orange', SEVERE: 'red' };
       const stats: Stat[] = [];
-      if (p.rank) stats.push({ label: 'World rank', value: `#${p.rank}`, hint: 'by containers' });
-      if (throughput) stats.push({ label: 'Throughput', value: throughput.value, unit: throughput.unit.replace(/^TEU$/, 'TEU/yr'), hint: p.type === 'energy' ? 'barrels a day' : 'containers a year' });
+      if (p.rank) stats.push({ label: 'World rank', value: `#${p.rank}` });
+      if (throughput) stats.push({ label: 'Throughput', value: throughput.value, unit: throughput.unit.replace(/^TEU$/, 'TEU/yr') });
       else if (hasThroughput) stats.push({ label: 'Throughput', value: rawThroughput });
-      if (live) stats.push({ label: 'Ships near', value: String(nearby), hint: 'within 50 km' });
+      if (live) stats.push({ label: 'Ships within 50 km', value: String(nearby) });
       popup(coords, popupCard({
         accent: typeColor,
         kind: typeLabel,
@@ -1962,11 +1945,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         stats,
         facts: [
           { label: 'Fleet', value: p.fleet ? String(p.fleet) : '', wide: true },
-          { label: 'At anchor or waiting', value: live && Number.isFinite(waiting) ? `${waiting} of ${nearby} ships` : '' },
+          { label: 'Waiting', value: live && Number.isFinite(waiting) ? `${waiting} of ${nearby} ships` : '' },
         ],
-        note: p.type === 'naval'
-          ? 'Home port of the fleet named above, from public sources.'
-          : `${p.type === 'energy' ? 'bpd: barrels of oil a day through the port’s terminals.' : 'TEU: one twenty-foot container, the standard measure of a port’s size.'} ${live ? 'Ship counts come from live AIS positions; under half a knot counts as waiting.' : 'Live ship counts appear here while AIS positions are coming in.'}`,
         source: live ? 'Port register · live AIS' : 'Port register',
         coords,
         actions: [satelliteView(coords[0], coords[1], 13)],
@@ -1987,15 +1967,13 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popup(coords, popupCard({
         accent: '#FF9500',
         kind: 'MARITIME CHOKEPOINT',
-        chip: p.risk ? { text: `${p.risk} risk`, tone: riskTone } : undefined,
         title: p.name || 'Chokepoint',
         stats: [
           ...(share ? [{ label: 'Traffic', value: share.value, unit: share.unit }] : []),
-          ...(ais && Number.isFinite(nearby) ? [{ label: 'Ships near', value: String(nearby), hint: 'within 100 km' }] : []),
+          ...(ais && Number.isFinite(nearby) ? [{ label: 'Ships within 100 km', value: String(nearby) }] : []),
           { label: 'Risk', value: titleCase(p.risk || 'unknown'), tone: riskTone },
         ],
         facts: [{ label: 'Role', value: share ? '' : shareText, wide: true }],
-        note: `A narrow passage much of the world’s shipping has to use; a closure reroutes trade for weeks. The risk level is OSIRIS’s own rating${ais ? ', raised when live AIS shows ships bunching up' : ''}.`,
         source: ais ? 'OSIRIS · live AIS' : 'OSIRIS',
         coords,
         actions: [satelliteView(coords[0], coords[1], 9)],
@@ -2046,7 +2024,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         ],
         media,
         list: { heading: 'Also here', items: rest.slice(0, 4).map(r => ({ text: r.title, href: r.link, meta: [r.source_name, timeAgo(r.published)].filter(Boolean).join(' · ') })) },
-        note: 'Placed at the town or region the post names, found in GeoNames; a post names a place, not an exact spot.',
         source: p.source_name || 'Live alerts',
         actions: [{ label: 'Open post', href: p.link }],
         wide: true,
