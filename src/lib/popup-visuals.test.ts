@@ -142,3 +142,26 @@ highways, streets and underpasses.
     expect(nwsParameterRows(undefined)).toEqual([]);
   });
 });
+
+describe('picture keys and captions', () => {
+  it('keys a picture by what it shows, so an update can keep it running', () => {
+    expect(quakeVisual({ mag: 5, depthKm: 10 })).toContain('data-key="quake"');
+    expect(quakeVisual({ mag: 5, depthKm: 10, beachball: 'data:x' })).toContain('data-key="quake-mt"');
+    expect(weatherVisual('flood')).toContain('data-key="wx-flood"');
+  });
+
+  it('takes a caption with a tone in place of the scene name', () => {
+    const html = weatherVisual('flood', { value: '2 h', label: 'left' }, { text: 'Severe · Flooding', tone: 'orange' });
+    expect(html).toContain('wx-caption osp-t-orange');
+    expect(html).toContain('Severe · Flooding');
+    expect(html).not.toContain('>Flooding<');
+    expect(weatherVisual('flood')).toContain('>Flooding<');
+  });
+});
+
+describe('captions', () => {
+  it('shows none when asked for an empty one', () => {
+    expect(weatherVisual('fire', undefined, { text: '' })).not.toContain('wx-caption');
+    expect(weatherVisual('fire')).toContain('wx-caption');
+  });
+});

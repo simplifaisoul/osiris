@@ -76,8 +76,12 @@ export interface QuakeDetails {
   maxMmi?: number;
   /** Nodal plane 1 of the moment tensor or focal mechanism. */
   fault?: { strike: number; dip: number; rake: number };
-  /** Contours were found and are being drawn. */
+  /** The ShakeMap contours are on the map. */
   shakemap: boolean;
+  /** The event has a ShakeMap and its contours are still on their way. */
+  shakemapPending?: boolean;
+  /** The event record could not be read; the card stays as it is. */
+  failed?: boolean;
   /** Review status of the solution: automatic or reviewed. */
   reviewed?: boolean;
 }
@@ -110,9 +114,10 @@ export function startQuakeFx(
     ? o.detail!
     : `https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${encodeURIComponent(o.id)}.geojson`;
 
+  let delivered: QuakeDetails | null = null;
   if (o.fetchDetail !== false && o.id) (async () => {
     const res = await fetch(detailUrl, { signal: abort.signal });
-    if (!res.ok) return;
+    if (!res.ok) { if (!stopped) onDetails({ shakemap: false, failed: true }); return; }
     const ev = await res.json();
     const products = ev?.properties?.products ?? {};
     const shakemap = products.shakemap?.[0];
@@ -123,18 +128,25 @@ export function startQuakeFx(
     const contUrl: string | undefined = shakemap?.contents?.['download/cont_mmi.json']?.url;
     const maxMmi = Number(shakemap?.properties?.maxmmi);
     if (stopped) return;
-    onDetails({
+    const drawable = !!contUrl && /^https:\/\/earthquake\.usgs\.gov\//.test(contUrl);
+    const details: QuakeDetails = {
       maxMmi: Number.isFinite(maxMmi) && maxMmi > 0 ? maxMmi : undefined,
       fault,
-      shakemap: !!contUrl,
+      shakemap: false,
+      shakemapPending: drawable,
       reviewed: ev?.properties?.status === 'reviewed',
-    });
-    if (!contUrl || !/^https:\/\/earthquake\.usgs\.gov\//.test(contUrl)) return;
+    };
+    delivered = details;
+    onDetails(details);
+    if (!drawable) return;
 
-    const cont = await (await fetch(contUrl, { signal: abort.signal })).json();
-    if (stopped || !cont?.features?.length) return;
+    const cont = await fetch(contUrl!, { signal: abort.signal }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (stopped) return;
+    if (!cont?.features?.length) { onDetails({ ...details, shakemapPending: false }); return; }
     clearFx(map);
     map.addSource(SHAKEMAP_SRC, { type: 'geojson', data: cont });
+    // Under the earthquake dots, so the epicentre stays on top.
+    const below = map.getLayer('eq-circles') ? 'eq-circles' : undefined;
     const whole = ['==', ['%', ['to-number', ['get', 'value']], 1], 0];
     map.addLayer({
       id: 'osp-fx-shakemap-line', type: 'line', source: SHAKEMAP_SRC,
@@ -144,7 +156,7 @@ export function startQuakeFx(
         'line-width': ['case', whole, 1.8, 0.9] as any,
         'line-opacity': 0,
       },
-    });
+    }, below);
     map.addLayer({
       id: 'osp-fx-shakemap-label', type: 'symbol', source: SHAKEMAP_SRC,
       filter: whole as any,
@@ -157,7 +169,7 @@ export function startQuakeFx(
         'text-color': ['interpolate', ['linear'], ['to-number', ['get', 'value']], ...MMI_COLORS.flat()] as any,
         'text-halo-color': '#000', 'text-halo-width': 1.4, 'text-opacity': 0,
       },
-    });
+    }, below);
     // Fade the contours in as the camera frames them.
     const start = performance.now();
     const fade = (now: number) => {
@@ -170,7 +182,12 @@ export function startQuakeFx(
     frameId = requestAnimationFrame(fade);
     const b = boundsOf(cont);
     if (b) frame(map, b, 8.5);
-  })().catch(() => { /* aborted, offline or no record: the card stands as it is */ });
+    onDetails({ ...details, shakemap: true, shakemapPending: false });
+  })().catch(() => {
+    // Offline, a broken record or a map error: the card keeps what it has and
+    // drops its loading line. Aborted: nothing to do.
+    if (!stopped) onDetails(delivered ? { ...delivered, shakemapPending: false } : { shakemap: false, failed: true });
+  });
 
   return {
     stop() {
@@ -191,8 +208,12 @@ export interface AlertDetails {
   sections: Record<string, string>;
   params: { label: string; value: string }[];
   instruction: string;
-  /** The warning's area was found and is drawn. */
+  /** The warning's area is on the map. */
   area: boolean;
+  /** The warning has an area and it is still being drawn. */
+  areaPending?: boolean;
+  /** The NWS record could not be read; the card stays as it is. */
+  failed?: boolean;
 }
 
 export function startAlertFx(
@@ -208,13 +229,15 @@ export function startAlertFx(
   const marker = ripple(map, [o.lng, o.lat], color, 120, 'wx');
 
   const nws = /^https:\/\/api\.weather\.gov\/alerts\//.test(o.url ?? '');
+  let delivered: AlertDetails | null = null;
   if (nws) (async () => {
     const get = async (u: string) => {
       const r = await fetch(u, { signal: abort.signal, headers: { Accept: 'application/geo+json' } });
       return r.ok ? r.json() : null;
     };
     const alert = await get(o.url!);
-    if (stopped || !alert) return;
+    if (stopped) return;
+    if (!alert) { onDetails({ sections: {}, params: [], instruction: '', area: false, failed: true }); return; }
     const props = alert.properties ?? {};
     // Most warnings carry their own polygon; the rest name forecast zones.
     let area: unknown = alert.geometry ? { type: 'FeatureCollection', features: [{ type: 'Feature', geometry: alert.geometry, properties: {} }] } : null;
@@ -226,19 +249,24 @@ export function startAlertFx(
       if (zones.length) area = { type: 'FeatureCollection', features: zones.map((z: { geometry: unknown }) => ({ type: 'Feature', geometry: z.geometry, properties: {} })) };
     }
     if (stopped) return;
-    onDetails({
+    const details: AlertDetails = {
       sections: nwsSections(props.description),
       params: nwsParameterRows(props.parameters),
       instruction: firstSentences(props.instruction),
-      area: !!area,
-    });
+      area: false,
+      areaPending: !!area,
+    };
+    delivered = details;
+    onDetails(details);
     if (!area) return;
 
     clearFx(map);
     map.addSource(ALERT_SRC, { type: 'geojson', data: area as any });
-    map.addLayer({ id: 'osp-fx-alert-fill', type: 'fill', source: ALERT_SRC, paint: { 'fill-color': color, 'fill-opacity': 0.2 } });
-    map.addLayer({ id: 'osp-fx-alert-glow', type: 'line', source: ALERT_SRC, paint: { 'line-color': color, 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.35 } });
-    map.addLayer({ id: 'osp-fx-alert-line', type: 'line', source: ALERT_SRC, layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 1 } });
+    // Under the warning dots, so the one that was clicked stays on top.
+    const below = map.getLayer('weather-dots') ? 'weather-dots' : undefined;
+    map.addLayer({ id: 'osp-fx-alert-fill', type: 'fill', source: ALERT_SRC, paint: { 'fill-color': color, 'fill-opacity': 0.2 } }, below);
+    map.addLayer({ id: 'osp-fx-alert-glow', type: 'line', source: ALERT_SRC, paint: { 'line-color': color, 'line-width': 12, 'line-blur': 8, 'line-opacity': 0.35 } }, below);
+    map.addLayer({ id: 'osp-fx-alert-line', type: 'line', source: ALERT_SRC, layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 1 } }, below);
     // The area breathes while the card is open.
     if (!reducedMotion()) {
       let last = 0;
@@ -256,7 +284,10 @@ export function startAlertFx(
     }
     const b = boundsOf(area);
     if (b) frame(map, b, 10);
-  })().catch(() => { /* aborted or unreachable: the card stands as it is */ });
+    onDetails({ ...details, area: true, areaPending: false });
+  })().catch(() => {
+    if (!stopped) onDetails(delivered ? { ...delivered, areaPending: false } : { sections: {}, params: [], instruction: '', area: false, failed: true });
+  });
 
   return {
     stop() {

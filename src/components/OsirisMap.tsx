@@ -18,10 +18,10 @@ import { arrivalBeacons } from '@/lib/malware-intel';
 import { ALERT_KINDS, timeAgo, type AlertKind } from '@/lib/alert-digest';
 import {
   ago, CAMEO_ROOTS, compactNumber, compassPoint, countryName, depthClass, esc, fireConfidence, firmsSatellite, firmsTime,
-  formatDuration, formatUtc, hostOf, magnitudeClass, popupCard, relativeTime, safeUrl, splitFigure,
+  formatDuration, formatUtc, hostOf, magnitudeClass, popupCard, relativeTime, safeUrl, splitFigure, swapCard,
   titleCase, toTime, toneWord, type Fact, type Stat, type Tone,
 } from '@/lib/map-popup';
-import { MMI_COLORS, SCENE_COLOR, beachballDataUrl, faultType, mmiRoman, mmiWord, quakeVisual, weatherScene, weatherVisual, type WeatherScene } from '@/lib/popup-visuals';
+import { MMI_COLORS, SCENE_COLOR, SCENE_LABEL, beachballDataUrl, faultType, mmiRoman, mmiWord, quakeVisual, weatherScene, weatherVisual, type WeatherScene } from '@/lib/popup-visuals';
 import { startAlertFx, startPulseFx, startQuakeFx, type AlertDetails, type QuakeDetails } from '@/lib/map-click-fx';
 import SatelliteCard, { type SatelliteDetail } from '@/components/SatelliteCard';
 import AircraftCard, { type AircraftMapState, type AircraftSelection } from '@/components/AircraftCard';
@@ -1113,6 +1113,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // a long card to its bottom and hides the picture and title.
       popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '420px', offset: 14, focusAfterOpen: false }).setLngLat(coords).setHTML(html).addTo(map);
     };
+    /** Puts a rebuilt card into a still-open popup, keeping its running picture. */
+    const refresh = (pop: maplibregl.Popup | null, html: string) => {
+      if (!pop || popupRef.current !== pop || !pop.isOpen()) return;
+      if (!swapCard(pop.getElement()?.querySelector('.osp'), html)) pop.setHTML(html);
+    };
     // Every card is built by popupCard (lib/map-popup), which escapes what a
     // feed sends. MapLibre hands feature properties back flat: numbers and
     // booleans can arrive as strings, and nested values as JSON text.
@@ -1190,10 +1195,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const tsunami = num(p.tsunami) === 1;
       // USGS PAGER: estimated fatalities and losses, issued for significant quakes.
       const pager: Record<string, [Tone, string]> = {
-        green: ['green', 'Little or no damage or loss of life expected'],
-        yellow: ['yellow', 'Some casualties and damage possible'],
-        orange: ['orange', 'Significant casualties and damage likely'],
-        red: ['red', 'Extensive casualties and damage likely'],
+        green: ['green', 'little or no damage'],
+        yellow: ['yellow', 'some damage possible'],
+        orange: ['orange', 'significant damage likely'],
+        red: ['red', 'extensive damage likely'],
       };
       const alert = pager[String(p.alert ?? '').toLowerCase()];
       const page = bas ? 'https://ndc.niggg.bas.bg/' : (safeUrl(p.url) ?? `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id || '')}`);
@@ -1201,7 +1206,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // Strongest shaking (ShakeMap) and strongest felt (Did You Feel It?) come
       // with the feed; the fault solution and the contours come with the click.
       const shaking = (mmi: number) => (Number.isFinite(mmi) && mmi >= 0.5 ? `${mmiRoman(mmi)}` : '');
+      let ball: string | undefined;
       const card = (d?: QuakeDetails) => {
+        if (d?.fault && ball === undefined) ball = beachballDataUrl(d.fault.strike, d.fault.dip, d.fault.rake);
         const mmi = d?.maxMmi ?? num(p.mmi);
         const cdi = num(p.cdi);
         const legend = d?.shakemap && Number.isFinite(mmi)
@@ -1217,7 +1224,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           visual: quakeVisual({
             mag, depthKm: depth, className: cls,
             magType: typeof p.magType === 'string' ? p.magType : undefined,
-            beachball: d?.fault ? beachballDataUrl(d.fault.strike, d.fault.dip, d.fault.rake) : undefined,
+            beachball: d?.fault ? ball : undefined,
           }),
           stats: [
             { label: 'Strongest shaking', value: shaking(mmi), hint: mmiWord(mmi) },
@@ -1227,11 +1234,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           facts: [
             { label: 'Fault', value: d?.fault ? faultType(d.fault.rake) : '', hint: d?.fault ? `strike ${Math.round(d.fault.strike)}° dip ${Math.round(d.fault.dip)}°` : undefined },
             { label: 'Tsunami', value: tsunami ? 'Flagged by USGS' : '', tone: 'red' },
-            { label: 'PAGER', value: alert ? `${String(p.alert)}: ${alert[1].toLowerCase()}` : '', tone: alert?.[0] },
+            { label: 'PAGER', value: alert ? titleCase(String(p.alert)) : '', tone: alert?.[0], hint: alert?.[1] },
             { label: 'Solution', value: p.status === 'reviewed' || d?.reviewed ? 'Reviewed' : p.status === 'automatic' ? 'Automatic' : '' },
             ...(bas ? [] : [{ label: 'Event ID', value: String(p.id ?? ''), code: true }]),
           ],
           media: legend,
+          note: bas || d?.failed ? undefined : !d ? 'Reading the USGS event record…' : d.shakemapPending ? 'Drawing the ShakeMap…' : undefined,
           source: bas ? 'NIGGG-BAS · Bulgaria' : d?.shakemap ? 'USGS · ShakeMap' : 'USGS',
           coords,
           actions: bas
@@ -1242,9 +1250,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popup(coords, card());
       // The shake, the rings, and for USGS events the ShakeMap and the fault.
       const pop = popupRef.current;
-      const fx = startQuakeFx(map, { id: String(p.id ?? ''), lng: coords[0], lat: coords[1], mag, detail: bas ? undefined : p.detail, fetchDetail: !bas }, d => {
-        if (popupRef.current === pop && pop?.isOpen()) pop.setHTML(card(d));
-      });
+      const fx = startQuakeFx(map, { id: String(p.id ?? ''), lng: coords[0], lat: coords[1], mag, detail: bas ? undefined : p.detail, fetchDetail: !bas }, d => refresh(pop, card(d)));
       pop?.once('close', () => fx.stop());
     });
 
@@ -1345,14 +1351,16 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         popup(coords, popupCard({
           accent: SCENE_COLOR.volcano,
           kind: 'VOLCANO',
-          chip: { text: 'Open event', tone: 'orange' },
-          visual: weatherVisual('volcano'),
+          visual: weatherVisual('volcano', undefined, { text: 'Open event', tone: 'orange' }),
           title: String(p.title || 'Volcanic activity').replace(/^\[VOLCANO\]\s*/i, ''),
           subtitle: p.date ? `Last reported ${formatUtc(p.date).replace(/, 00:00 UTC$/, '')}` : undefined,
           source: 'NASA EONET',
           coords,
           actions: [satelliteView(coords[0], coords[1], 12), firms],
         }));
+        const pop = popupRef.current;
+        const fx = startPulseFx(map, { lng: coords[0], lat: coords[1], scene: 'volcano' });
+        pop?.once('close', () => fx.stop());
         return;
       }
 
@@ -1369,15 +1377,16 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         : frp >= 50 ? 'Large fire'
         : frp >= 5 ? 'Moderate fire'
         : 'Small fire or hot spot';
+      const power = Number.isFinite(frp) ? (frp < 10 ? frp.toFixed(1) : Math.round(frp).toLocaleString('en')) : '';
       popup(coords, popupCard({
-        accent: '#FF6B00',
+        accent: SCENE_COLOR.fire,
         kind: 'ACTIVE FIRE',
         when: ago(at),
         chip: p.daynight === 'N' ? { text: 'Night pass' } : p.daynight === 'D' ? { text: 'Day pass' } : undefined,
         title: size,
+        visual: weatherVisual('fire', power ? { value: power, label: 'MW fire power' } : undefined, { text: '' }),
         subtitle: instrument && satellite ? `Seen by ${instrument} on the ${satellite} satellite` : instrument ? `Seen by ${instrument}` : undefined,
         stats: [
-          { label: 'Fire power', value: Number.isFinite(frp) ? (frp < 10 ? frp.toFixed(1) : Math.round(frp).toLocaleString('en')) : '—', unit: 'MW' },
           { label: 'Brightness', value: Number.isFinite(kelvin) && kelvin > 0 ? Math.round(kelvin).toString() : '—', unit: 'K', hint: Number.isFinite(kelvin) && kelvin > 0 ? `${Math.round(kelvin - 273.15)} °C` : undefined },
           { label: 'Confidence', value: fireConfidence(p.confidence) || '—' },
         ],
@@ -1389,6 +1398,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         coords,
         actions: [firms, satelliteView(coords[0], coords[1])],
       }));
+      const pop = popupRef.current;
+      const fx = startPulseFx(map, { lng: coords[0], lat: coords[1], scene: 'fire' });
+      pop?.once('close', () => fx.stop());
     });
 
     // ── Malware C2 (ViriBack C2 Tracker, C2IntelFeeds) ──
@@ -1561,23 +1573,30 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const scene: WeatherScene = weatherScene(p.kind === 'weather' ? 'tropical cyclone' : p.kind === 'wildfire' ? 'fire' : String(p.kind));
       const visual = quake
         ? quakeVisual({ mag: Number(quake[1]), depthKm: Number(quake[2]), className: magnitudeClass(Number(quake[1])) })
-        : p.kind in KIND ? weatherVisual(scene) : undefined;
+        : p.kind in KIND ? weatherVisual(scene, undefined, level ? { text: `${p.alert} alert · ${level[1]}`, tone: level[0] } : { text: '' }) : undefined;
+      const toll = p.kind === 'flood' ? String(p.description || '').match(/caused (\d+) deaths? and (\d+) displaced/i) : null;
       popup(coords, popupCard({
         accent: quake ? '#CF7F40' : SCENE_COLOR[scene],
         kind: kindLabel,
-        when: p.kind === 'drought' ? undefined : ago(p.from),
+        // GDACS dates some floods ahead, from the forecast that raised them.
+        when: p.kind === 'drought' ? undefined : ago(p.from) || ((toTime(p.from) ?? 0) > Date.now() ? `starts ${relativeTime(p.from)}` : undefined),
         title,
         visual,
-        // A drought's description only repeats its alert level; its countries say more.
-        subtitle: (p.kind === 'drought' && countries ? countries : p.description || p.name) || undefined,
+        // GDACS's own sentence mostly repeats the rows below. A drought's countries
+        // and a cyclone's sentence say more; a flood's toll gets rows of its own.
+        subtitle: (p.kind === 'drought' ? countries : p.kind === 'weather' ? p.description : '') || undefined,
         stats: [
-          { label: 'Alert', value: p.alert ? String(p.alert) : '—', tone: level?.[0], hint: level?.[1] },
+          // Shown on the scene when there is one (every kind but the earthquake card).
+          { label: 'Alert', value: p.alert && (quake || !(p.kind in KIND)) ? String(p.alert) : '', tone: level?.[0], hint: level?.[1] },
           { label: 'Duration', value: quake ? '' : weeks > 0 ? String(weeks) : span ? span.split(' ').slice(0, 2).join(' ') : '—', unit: weeks > 0 ? (weeks === 1 ? 'week' : 'weeks') : undefined },
           { label: 'Population', value: people > 0 ? compactNumber(people) : '', hint: people > 0 ? (String(p.population || '').replace(/^[\d.,]+\s*(million|thousand)?\s*/i, '') || 'exposed') : undefined },
         ],
         facts: [
           // GDACS writes areas as bare digits and km2: 1477565 km2 → 1,477,565 km².
-          { label: 'GDACS impact', value: String(p.severity || '').replace(/\d{4,}/g, d => Number(d).toLocaleString('en')).replace(/\bkm2\b/g, 'km²'), wide: true },
+          // A flood's measure is often a bare "Magnitude 0", which says nothing.
+          { label: 'GDACS impact', value: /^Magnitude 0\b/.test(String(p.severity || '')) ? '' : String(p.severity || '').replace(/\d{4,}/g, d => Number(d).toLocaleString('en')).replace(/\bkm2\b/g, 'km²'), wide: true },
+          { label: 'Deaths', value: toll && Number(toll[1]) > 0 ? Number(toll[1]).toLocaleString('en') : '', tone: 'red' },
+          { label: 'Displaced', value: toll && Number(toll[2]) > 0 ? Number(toll[2]).toLocaleString('en') : '' },
           { label: quake ? 'Time' : 'From', value: formatUtc(p.from).replace(/, 00:00 UTC$/, '') },
           { label: 'To', value: formatUtc(p.to) === formatUtc(p.from) ? '' : formatUtc(p.to).replace(/, 00:00 UTC$/, '') },
           { label: 'Status', value: p.current === undefined ? '' : yes(p.current) ? 'Current' : 'No longer current' },
@@ -1877,14 +1896,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const expires = toTime(p.expires);
       const people = gdacs ? splitFigure(p.population) : null;
       const stats: Stat[] = nws
-        ? [
-            { label: 'Severity', value: level || titleCase(p.severity || 'unknown'), tone: levelTone },
-            { label: 'Urgency', value: p.urgency && p.urgency !== 'Unknown' ? String(p.urgency) : '—' },
-            { label: 'Certainty', value: p.certainty && p.certainty !== 'Unknown' ? String(p.certainty) : '—' },
-          ]
+        ? []
         : gdacs
           ? [
-              { label: 'Alert', value: level || '—', tone: levelTone },
+              { label: 'Alert', value: '', tone: levelTone },
               { label: 'People exposed', value: people?.value || '—', hint: people?.unit },
             ]
           : [{ label: 'Severity', value: titleCase(p.severity || 'low'), tone: sevTone }];
@@ -1895,22 +1910,27 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         const params = d?.params ?? [];
         const gust = params.find(r => r.label === 'Wind gusts');
         const hail = params.find(r => r.label === 'Hail');
-        // The headline figure over the scene: the warning's own gust or hail size.
+        const left = expires && expires > Date.now() ? relativeTime(expires).replace(/^in /, '') : '';
+        // The figure over the scene: the warning's own gust or hail size, else the time it has left.
         const figure = gust
           ? { value: gust.value.replace(/^up to /i, '').replace(/\s*(MPH|KT)$/i, ''), label: /KT/i.test(gust.value) ? 'kt gusts' : 'mph gusts' }
-          : hail ? { value: hail.value.replace(/\s*in$/, '"'), label: 'hail' } : undefined;
+          : hail ? { value: hail.value.replace(/\s*in$/, '"'), label: 'hail' }
+          : nws && left ? { value: left, label: 'left' } : undefined;
+        // An NWS card leads with what is happening and what to do; the bookkeeping follows.
         const facts: Fact[] = [
           { label: 'Hazard', value: sec.HAZARD ?? sec.WHAT ?? '', wide: true },
           { label: 'Impact', value: sec.IMPACT ?? '', wide: true },
+          { label: 'What to do', value: d?.instruction ?? '', wide: true },
+          { label: 'Expires', value: expires ? relativeTime(expires) : '', hint: expires ? formatUtc(expires).split(', ').pop() : undefined, tone: expires && expires < Date.now() ? 'muted' : undefined },
           ...params.map(r => ({ label: r.label, value: r.value })),
           { label: 'Detected by', value: params.some(r => r.label === 'Detection') ? '' : (sec.SOURCE ?? '').replace(/\.$/, '') },
+          { label: 'Urgency', value: nws && p.urgency && p.urgency !== 'Unknown' ? String(p.urgency) : '' },
+          { label: 'Certainty', value: nws && p.certainty && p.certainty !== 'Unknown' ? String(p.certainty) : '' },
           { label: nws ? 'Issued' : 'Reported', value: formatUtc(p.date) },
-          { label: 'Expires', value: expires ? relativeTime(expires) : '', hint: expires ? formatUtc(expires).split(', ').pop() : undefined },
           { label: 'Issued by', value: p.issuer ? String(p.issuer) : '', wide: true },
           { label: 'GDACS impact', value: gdacs && p.impact ? String(p.impact) : '', wide: true },
           // The first area is the subtitle; the full list only when there are more.
           { label: 'Areas', value: nws && area.includes(';') ? shortArea : '', wide: true },
-          { label: 'What to do', value: d?.instruction ?? '', wide: true },
         ];
         return popupCard({
           accent: SCENE_COLOR[scene],
@@ -1919,10 +1939,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           chip: nws && expires && expires < Date.now() ? { text: 'Expired', tone: 'muted' } : undefined,
           title: nws ? (p.type || 'Weather alert') : gdacs ? (area || p.title || p.type || 'Event') : (p.title || p.type || 'Natural event'),
           subtitle: nws ? (area.split(';')[0] || undefined) : gdacs ? (p.type || undefined) : (p.type && p.type !== p.title ? p.type : undefined),
-          visual: weatherVisual(scene, figure),
+          // NWS's own severity word rides on the scene, in its colour.
+          visual: weatherVisual(scene, figure, level && (nws || gdacs) ? { text: nws ? `${level} · ${SCENE_LABEL[scene]}` : `${level} alert · ${SCENE_LABEL[scene]}`, tone: levelTone } : undefined),
           stats,
           facts,
-          source: nws ? (d?.area ? 'National Weather Service · warning area on map' : 'National Weather Service') : gdacs ? 'GDACS · EU JRC' : 'NASA EONET',
+          note: !nws || d?.failed ? undefined : !d ? 'Reading the NWS warning…' : d.areaPending ? 'Drawing the warning area…' : undefined,
+          source: nws ? (d?.area ? 'National Weather Service · area on map' : 'National Weather Service') : gdacs ? 'GDACS · EU JRC' : 'NASA EONET',
           coords,
           actions: nws
             ? [{ label: 'Local forecast', href: `https://forecast.weather.gov/MapClick.php?lat=${coords[1].toFixed(4)}&lon=${coords[0].toFixed(4)}` }, { label: 'Alert record', href: p.source }]
@@ -1934,9 +1956,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // GDACS and EONET events have a point only.
       const pop = popupRef.current;
       const fx = nws
-        ? startAlertFx(map, { url: p.source, lng: coords[0], lat: coords[1], scene }, d => {
-          if (popupRef.current === pop && pop?.isOpen()) pop.setHTML(card(d));
-        })
+        ? startAlertFx(map, { url: p.source, lng: coords[0], lat: coords[1], scene }, d => refresh(pop, card(d)))
         : startPulseFx(map, { lng: coords[0], lat: coords[1], scene });
       pop?.once('close', () => fx.stop());
     });

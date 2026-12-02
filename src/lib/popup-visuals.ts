@@ -131,7 +131,7 @@ export function quakeVisual(o: { mag: number; magType?: string; depthKm: number;
       <animate attributeName="r" values="3;54" dur="2.4s" begin="${b}s" repeatCount="indefinite"/>
       <animate attributeName="opacity" values="0.85;0" dur="2.4s" begin="${b}s" repeatCount="indefinite"/></circle>`).join('');
   const strata = [38, 52, 66, 80].map((y, i) => `<path d="M126 ${y} Q ${(126 + right) / 2} ${y + (i % 2 ? 3 : -3)} ${right} ${y}" stroke="#2A231D" stroke-width="1" fill="none"/>`).join('');
-  return `<div class="osp-visual osp-quake">
+  return `<div class="osp-visual osp-quake" data-key="quake${o.beachball ? '-mt' : ''}">
     <svg viewBox="0 0 300 96" width="100%" height="96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <linearGradient id="oq-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B0907"/><stop offset="1" stop-color="#140F0B"/></linearGradient>
@@ -177,7 +177,7 @@ export function weatherScene(name: unknown): WeatherScene {
   return 'rain';
 }
 
-const SCENE_LABEL: Record<WeatherScene, string> = {
+export const SCENE_LABEL: Record<WeatherScene, string> = {
   storm: 'Thunderstorm', tornado: 'Tornado', flood: 'Flooding', winter: 'Winter weather', wind: 'High wind',
   marine: 'Marine hazard', heat: 'Extreme heat', fire: 'Fire weather', fog: 'Low visibility', cyclone: 'Tropical cyclone',
   drought: 'Drought', volcano: 'Volcanic activity', ice: 'Sea ice', rain: 'Weather',
@@ -225,8 +225,12 @@ const waves = (cls: string, amp: number, y: number, len: number) => {
   return `<path class="${cls}" d="${d} V96 H0 Z"/>`;
 };
 
-/** An animated scene for the top of a weather card, with an optional figure (wind gust, hail…) over it. */
-export function weatherVisual(scene: WeatherScene, figure?: { value: string; label: string }): string {
+/**
+ * An animated scene for the top of a weather card, with an optional figure
+ * (wind gust, hail, time left) and caption over it. Without a caption the
+ * scene is named; an empty caption shows none.
+ */
+export function weatherVisual(scene: WeatherScene, figure?: { value: string; label: string }, caption?: { text: string; tone?: string }): string {
   const sea = (a: number, b: number) => `<svg class="wx-sea" viewBox="0 0 600 96" preserveAspectRatio="none" aria-hidden="true">${waves('w1', a, 62, 120)}${waves('w2', b, 72, 160)}</svg>`;
   const layers: Record<WeatherScene, string> = {
     storm: `<i class="wx-cloud"></i>${rain(7, 70)}<i class="wx-flash"></i><svg class="wx-bolt" viewBox="0 0 20 44" aria-hidden="true"><path d="M12 0 L2 24 H9 L5 44 L18 16 H11 Z"/></svg>`,
@@ -244,8 +248,8 @@ export function weatherVisual(scene: WeatherScene, figure?: { value: string; lab
     ice: `${floes(47, 18)}<i class="wx-drift wx-cold"></i>`,
     rain: `<i class="wx-cloud"></i>${rain(53, 50)}`,
   };
-  return `<div class="osp-visual osp-wx wx-${scene}">${layers[scene]}
-    <span class="wx-caption">${esc(SCENE_LABEL[scene])}</span>
+  return `<div class="osp-visual osp-wx wx-${scene}" data-key="wx-${scene}">${layers[scene]}
+    ${(caption ? caption.text : SCENE_LABEL[scene]) ? `<span class="wx-caption${caption?.tone ? ` osp-t-${esc(caption.tone)}` : ''}">${esc(caption ? caption.text : SCENE_LABEL[scene])}</span>` : ''}
     ${figure && figure.value ? `<span class="wx-figure"><b>${esc(figure.value)}</b>${esc(figure.label)}</span>` : ''}
   </div>`;
 }

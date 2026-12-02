@@ -95,6 +95,7 @@ describe('helpers', () => {
     expect(relativeTime(now + 2 * 3_600_000, now)).toBe('in 2 h');
     expect(relativeTime(undefined, now)).toBe('');
     expect(ago(now + 5 * 60_000, now)).toBe('just now');
+    expect(ago(now + 5 * 86_400_000, now)).toBe(''); // a forecast start, not a past event
     expect(ago(now - 3 * 3_600_000, now)).toBe('3 h ago');
   });
 

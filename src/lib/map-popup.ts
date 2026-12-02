@@ -114,7 +114,9 @@ export function formatUtc(input: unknown): string {
     few minutes ahead (GDELT stamps the end of its window) reads "just now". */
 export function ago(input: unknown, now = Date.now()): string {
   const t = toTime(input);
-  return t == null ? '' : relativeTime(Math.min(t, now), now);
+  // A time well ahead (a forecast start) is not something that has happened: say nothing.
+  if (t == null || t > now + 3_600_000) return '';
+  return relativeTime(Math.min(t, now), now);
 }
 
 /** Epoch ms from a number (ms), a numeric string or a date string; null when there is none.
@@ -347,4 +349,35 @@ export function firmsSatellite(code: unknown): string {
   const c = String(code ?? '').trim();
   const names: Record<string, string> = { N: 'Suomi NPP', '1': 'NOAA-20', N20: 'NOAA-20', '2': 'NOAA-21', N21: 'NOAA-21', T: 'Terra', A: 'Aqua', Terra: 'Terra', Aqua: 'Aqua' };
   return names[c] ?? c;
+}
+
+/**
+ * Puts a rebuilt card in place of the open one without restarting its
+ * picture: when both pictures are of the same kind, the running one stays and
+ * only what the update adds to it (a figure, a caption) comes across. The
+ * card keeps its scroll position. Returns false when it cannot, so the caller
+ * can fall back to replacing the whole popup content.
+ */
+export function swapCard(root: Element | null | undefined, html: string): boolean {
+  if (!root || typeof document === 'undefined') return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html.trim();
+  const next = tpl.content.firstElementChild;
+  if (!next) return false;
+  const oldVis = root.querySelector(':scope > .osp-visual');
+  const newVis = next.querySelector(':scope > .osp-visual');
+  if (oldVis && newVis && oldVis.getAttribute('data-key') === newVis.getAttribute('data-key')) {
+    for (const sel of ['.wx-figure', '.wx-caption']) {
+      const add = newVis.querySelector(`:scope > ${sel}`);
+      const had = oldVis.querySelector(`:scope > ${sel}`);
+      if (add && had) had.replaceWith(add);
+      else if (add) oldVis.appendChild(add);
+      else had?.remove();
+    }
+    newVis.replaceWith(oldVis);
+  }
+  const top = root.scrollTop;
+  root.replaceWith(next);
+  next.scrollTop = top;
+  return true;
 }
