@@ -282,7 +282,11 @@ function buildSnapshot(now: number): string {
       ...port,
       volume: `${port.volume} | LIVE: ${nearbyCount} (WAITING: ${waitingCount})`,
       congestion: congestionStatus,
-      dwell_time: estDwellTime
+      dwell_time: estDwellTime,
+      // The same figures unjoined, for the map card.
+      throughput: port.volume ?? null,
+      ships_nearby: nearbyCount,
+      ships_waiting: waitingCount,
     };
   });
 
@@ -301,7 +305,9 @@ function buildSnapshot(now: number): string {
     return {
       ...choke,
       traffic: `${choke.traffic} | LIVE SHIPS: ${nearbyCount}`,
-      risk: dynamicRisk
+      risk: dynamicRisk,
+      share: choke.traffic,
+      ships_nearby: nearbyCount,
     };
   });
 

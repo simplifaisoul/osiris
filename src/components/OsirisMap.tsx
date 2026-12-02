@@ -16,6 +16,11 @@ import { MAP_DEFAULTS, MAP_PALETTE_KEYS, readMapPalette, satColorFor, type MapPa
 import { STYLE_EVENT } from '@/lib/style-tokens';
 import { arrivalBeacons } from '@/lib/malware-intel';
 import { ALERT_KINDS, timeAgo, type AlertKind } from '@/lib/alert-digest';
+import {
+  ago, CAMEO_ROOTS, compactNumber, compassPoint, countryName, depthClass, esc, fireConfidence, firmsSatellite, firmsTime,
+  formatCoords, formatDuration, formatUtc, hostOf, magnitudeClass, popupCard, relativeTime, safeUrl, splitFigure,
+  titleCase, toTime, toneWord, type Fact, type Stat, type Tone,
+} from '@/lib/map-popup';
 import SatelliteCard, { type SatelliteDetail } from '@/components/SatelliteCard';
 import AircraftCard, { type AircraftMapState, type AircraftSelection } from '@/components/AircraftCard';
 import type { SatState } from '@/lib/orbit';
@@ -1104,14 +1109,16 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popupRef.current?.remove();
       popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '420px', offset: 14 }).setLngLat(coords).setHTML(html).addTo(map);
     };
-    const pStyle = `background:rgba(12,14,26,0.95);backdrop-filter:blur(16px);border-radius:10px;padding:16px;font-family:'JetBrains Mono',monospace;`;
-    const linkStyle = `display:inline-block;margin-top:8px;padding:5px 12px;font-size:10px;letter-spacing:0.12em;text-decoration:none;border-radius:5px;font-family:'JetBrains Mono',monospace;`;
-
-    // ── XSS PROTECTION HELPERS ──
-    const htmlEsc = (s: any): string => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-    // An http(s) link, escaped and ready for an href or src attribute: a quote
-    // in a feed's URL would otherwise close the attribute and open a handler.
-    const urlSafe = (s: any): string => { const u = String(s ?? ''); return /^https?:\/\//i.test(u) ? htmlEsc(u) : '#'; };
+    // Every card is built by popupCard (lib/map-popup), which escapes what a
+    // feed sends. MapLibre hands feature properties back flat: numbers and
+    // booleans can arrive as strings, and nested values as JSON text.
+    const num = (v: unknown): number => (v === null || v === undefined || v === '' ? NaN : Number(v));
+    const yes = (v: unknown): boolean => v === true || v === 'true' || v === 1 || v === '1';
+    const list = <T,>(v: unknown): T[] => {
+      if (Array.isArray(v)) return v as T[];
+      try { const parsed = JSON.parse(String(v ?? '[]')); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+    };
+    const satelliteView = (lng: number, lat: number, zoom = 15) => ({ label: 'Satellite view', href: `https://www.google.com/maps/@${lat},${lng},${zoom}z/data=!3m1!1e3` });
 
     // ── Flights: a click opens the aircraft card and takes the camera to it ──
     Object.entries(FLIGHT_LAYERS).forEach(([layer, [icon, colour]]) => {
@@ -1171,15 +1178,46 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
-      popup(coords, `<div style="${pStyle}border:1px solid rgba(255,149,0,0.3);">
-        <div style="color:#FF9500;font-size:14px;font-weight:700;margin-bottom:4px;">M${p.magnitude} EARTHQUAKE</div>
-        <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;">${htmlEsc(p.place||'Unknown location')}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
-          <div><span style="color:#5C5A54;">DEPTH</span><br/><span style="color:#E8E6E0;">${p.depth||'—'}km</span></div>
-          <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}, ${coords[0].toFixed(3)}</span></div>
-        </div>
-        <a href="${p.source === 'NIGGG-BAS' ? 'https://ndc.niggg.bas.bg/' : `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id||'')}`}" target="_blank" style="${linkStyle}color:#FF9500;border:1px solid rgba(255,149,0,0.4);background:rgba(255,149,0,0.1);">📊 ${p.source === 'NIGGG-BAS' ? 'NIGGG-BAS' : 'USGS DETAILS'}</a>
-      </div>`);
+      const mag = num(p.magnitude);
+      const depth = num(p.depth);
+      const felt = num(p.felt);
+      const cls = magnitudeClass(mag);
+      const bas = p.source === 'NIGGG-BAS';
+      const tsunami = num(p.tsunami) === 1;
+      // USGS PAGER: estimated fatalities and losses, issued for significant quakes.
+      const pager: Record<string, [Tone, string]> = {
+        green: ['green', 'Little or no damage or loss of life expected'],
+        yellow: ['yellow', 'Some casualties and damage possible'],
+        orange: ['orange', 'Significant casualties and damage likely'],
+        red: ['red', 'Extensive casualties and damage likely'],
+      };
+      const alert = pager[String(p.alert ?? '').toLowerCase()];
+      const page = bas ? 'https://ndc.niggg.bas.bg/' : (safeUrl(p.url) ?? `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id || '')}`);
+      const kind = p.type && p.type !== 'earthquake' && p.type !== 'null' ? String(p.type).toUpperCase() : 'EARTHQUAKE';
+      popup(coords, popupCard({
+        accent: '#FF9500',
+        kind,
+        when: ago(p.time),
+        chip: tsunami ? { text: 'Tsunami flag', tone: 'red' } : alert ? { text: `PAGER ${p.alert}`, tone: alert[0] } : undefined,
+        title: p.place || 'Unnamed location',
+        subtitle: formatUtc(p.time) || undefined,
+        stats: [
+          { label: 'Magnitude', value: Number.isFinite(mag) ? mag.toFixed(1) : '—', hint: cls.word },
+          { label: 'Depth', value: Number.isFinite(depth) ? depth.toFixed(depth < 10 ? 1 : 0) : '—', unit: 'km', hint: depthClass(depth) },
+          { label: 'Felt reports', value: felt > 0 ? felt.toLocaleString('en') : '—', hint: felt > 0 ? 'people' : 'none yet' },
+        ],
+        scale: Number.isFinite(mag) ? { min: 0, max: 9, value: mag, left: '0 · micro', right: 'great · 9', caption: cls.meaning } : undefined,
+        facts: [
+          { label: 'Tsunami', value: tsunami ? 'Flagged — check tsunami.gov' : 'No tsunami flag', tone: tsunami ? 'red' : undefined },
+          { label: 'Impact estimate', value: alert ? alert[1] : 'Not issued' },
+          ...(bas ? [] : [{ label: 'Event ID', value: String(p.id ?? ''), code: true }]),
+        ],
+        source: bas ? 'NIGGG-BAS · Bulgaria' : 'USGS',
+        coords,
+        actions: bas
+          ? [{ label: 'NIGGG-BAS', href: page }]
+          : [{ label: 'USGS event', href: page }, { label: 'Felt it?', href: `${page.replace(/\/$/, '')}/tellus` }],
+      }));
     });
 
     // ── Satellites (SatNOGS powered) ──
@@ -1270,14 +1308,60 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
-      popup(coords, `<div style="${pStyle}border:1px solid rgba(255,107,0,0.3);">
-        <div style="color:#FF6B00;font-size:12px;font-weight:700;margin-bottom:6px;">🔥 ACTIVE FIRE DETECTED</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;margin-bottom:8px;">
-          <div><span style="color:#5C5A54;">BRIGHTNESS</span><br/><span style="color:#FF6B00;">${p.brightness||'—'}K</span></div>
-          <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°</span></div>
-        </div>
-        <a href="https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;l:noaa20-viirs,viirs,modis_a,modis_t;@${coords[0]},${coords[1]},10z" target="_blank" style="${linkStyle}color:#FF6B00;border:1px solid rgba(255,107,0,0.4);background:rgba(255,107,0,0.1);">🛰️ NASA FIRMS MAP</a>
-      </div>`);
+      const firms = { label: 'NASA FIRMS map', href: `https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;l:noaa20-viirs,viirs,modis_a,modis_t;@${coords[0]},${coords[1]},10z` };
+
+      // The fires feed also carries NASA EONET's open volcano events. Their
+      // brightness and power are placeholders the route fills in, so a
+      // volcano's card shows only what EONET reports.
+      if (p.type === 'volcano') {
+        popup(coords, popupCard({
+          accent: '#FF3D3D',
+          kind: 'VOLCANO',
+          chip: { text: 'Open event', tone: 'orange' },
+          title: String(p.title || 'Volcanic activity').replace(/^\[VOLCANO\]\s*/i, ''),
+          subtitle: p.date ? `Last reported ${formatUtc(p.date).replace(/, 00:00 UTC$/, '')}` : undefined,
+          note: 'An eruption NASA’s Earth Observatory Natural Event Tracker lists as open. Ash and gas can drift hundreds of kilometres from the vent.',
+          source: 'NASA EONET',
+          coords,
+          actions: [satelliteView(coords[0], coords[1], 12), firms],
+        }));
+        return;
+      }
+
+      const frp = num(p.frp);
+      const kelvin = num(p.brightness);
+      const at = firmsTime(p.date, p.time);
+      // The MODIS file has no instrument column; its satellite says which.
+      const viirs = String(p.instrument || '').toUpperCase() === 'VIIRS' || /^(N|N20|N21|1|2)$/.test(String(p.satellite || ''));
+      const modis = String(p.instrument || '').toUpperCase() === 'MODIS' || /^(T|A|Terra|Aqua)$/.test(String(p.satellite || ''));
+      const instrument = p.instrument || (viirs ? 'VIIRS' : modis ? 'MODIS' : '');
+      const satellite = firmsSatellite(p.satellite);
+      const size = !Number.isFinite(frp) ? 'Fire detection'
+        : frp >= 500 ? 'Very large fire'
+        : frp >= 50 ? 'Large fire'
+        : frp >= 5 ? 'Moderate fire'
+        : 'Small fire or hot spot';
+      popup(coords, popupCard({
+        accent: '#FF6B00',
+        kind: 'ACTIVE FIRE',
+        when: ago(at),
+        chip: p.daynight === 'N' ? { text: 'Night pass' } : p.daynight === 'D' ? { text: 'Day pass' } : undefined,
+        title: size,
+        subtitle: instrument && satellite ? `Seen by ${instrument} on the ${satellite} satellite` : instrument ? `Seen by ${instrument}` : undefined,
+        stats: [
+          { label: 'Fire power', value: Number.isFinite(frp) ? (frp < 10 ? frp.toFixed(1) : Math.round(frp).toLocaleString('en')) : '—', unit: 'MW', hint: 'radiative' },
+          { label: 'Brightness', value: Number.isFinite(kelvin) && kelvin > 0 ? Math.round(kelvin).toString() : '—', unit: 'K', hint: Number.isFinite(kelvin) && kelvin > 0 ? `${Math.round(kelvin - 273.15)} °C` : undefined },
+          { label: 'Confidence', value: fireConfidence(p.confidence) || '—' },
+        ],
+        facts: [
+          { label: 'Detected', value: formatUtc(at) },
+          { label: 'Pixel size', value: viirs ? 'About 375 m' : modis ? 'About 1 km' : '' },
+        ],
+        note: 'A pixel the satellite saw burning hotter than its surroundings: a wildfire, a crop or forest burn, a gas flare or a hot industrial site. NASA publishes these within about three hours of the pass.',
+        source: 'NASA FIRMS',
+        coords,
+        actions: [firms, satelliteView(coords[0], coords[1])],
+      }));
     });
 
     // ── Malware C2 (ViriBack C2 Tracker, C2IntelFeeds) ──
@@ -1286,32 +1370,33 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const tType = (p.threat_type || 'malware').replace(/_/g, ' ').toUpperCase();
-      const place = [p.city, p.country].filter(Boolean).join(', ') || 'UNKNOWN';
-      const host = p.as_name ? `AS${p.asn} ${p.as_name}` : '';
+      const place = [p.city, p.country].filter(Boolean).join(', ');
       const listings = Number(p.listings) || 1;
       const kin = Number(p.family_hosts) || 1;
       // Every field below is read off the feed's listing; the link goes to the
       // record behind the node.
-      const ref = urlSafe(p.reference);
-
-      popup(coords, `<div style="${pStyle}border:1px solid rgba(255,23,68,0.4);box-shadow:inset 0 0 12px rgba(255,23,68,0.1);min-width:250px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,23,68,0.3);padding-bottom:6px;margin-bottom:8px;">
-          <div style="color:#FF1744;font-size:12px;font-weight:700;letter-spacing:0.1em;text-shadow:0 0 4px rgba(255,23,68,0.5);">[ ${htmlEsc(tType)} ]</div>
-          <div style="color:#5C5A54;font-size:9px;">${htmlEsc(place)}</div>
-        </div>
-        <div style="color:#E8E6E0;font-size:11px;font-weight:bold;margin-bottom:2px;">${htmlEsc(p.malware || 'Unclassified payload')}</div>
-        ${host ? `<div style="color:#5C5A54;font-size:9px;margin-bottom:10px;">${htmlEsc(host)}</div>` : '<div style="margin-bottom:10px;"></div>'}
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:9px;margin-bottom:8px;background:rgba(0,0,0,0.3);padding:6px;border-radius:4px;">
-          <div><span style="color:#5C5A54;">HOST</span><br/><span style="color:#00E5FF;font-family:monospace;">${htmlEsc(p.ip)}${p.port ? `:${htmlEsc(String(p.port))}` : ''}</span></div>
-          <div><span style="color:#5C5A54;">LISTINGS</span><br/><span style="color:#E8E6E0;">${listings}</span></div>
-          <div><span style="color:#5C5A54;">FIRST LISTED</span><br/><span style="color:#E8E6E0;">${htmlEsc(p.first_seen || '—')}</span></div>
-          <div><span style="color:#5C5A54;">LAST LISTED</span><br/><span style="color:#E8E6E0;">${htmlEsc(p.last_seen || '—')}</span></div>
-        </div>
-        <div style="color:#5C5A54;font-size:9px;margin-bottom:10px;line-height:1.5;">${kin > 1 ? `${kin} hosts on the map run ${htmlEsc(p.malware)}; the arcs join them. ` : ''}A listing, not an observed attack.</div>
-        <div style="display:flex;gap:6px;">
-          ${ref ? `<a href="${ref}" target="_blank" style="${linkStyle}flex:1;text-align:center;color:#E8E6E0;border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.05);">${htmlEsc((p.source || 'Source').toUpperCase())} ↗</a>` : ''}
-        </div>
-      </div>`);
+      popup(coords, popupCard({
+        accent: '#FF1744',
+        kind: tType,
+        when: p.last_seen ? `listed ${ago(p.last_seen) || p.last_seen}` : undefined,
+        title: p.malware || 'Unclassified payload',
+        subtitle: [p.as_name, place].filter(Boolean).join(' · ') || undefined,
+        stats: [
+          { label: 'Listings', value: String(listings), hint: listings === 1 ? 'one feed' : 'feeds and entries' },
+          { label: 'Same family', value: String(kin), hint: kin === 1 ? 'host on the map' : 'hosts on the map' },
+        ],
+        facts: [
+          { label: 'Address', value: `${p.ip ?? ''}${p.port ? `:${p.port}` : ''}`, code: true, wide: true },
+          { label: 'Network', value: p.asn ? `AS${p.asn}` : '' },
+          { label: 'Hosted in', value: place || 'Not reported' },
+          { label: 'First listed', value: formatUtc(p.first_seen) || p.first_seen || '' },
+          { label: 'Last listed', value: formatUtc(p.last_seen) || p.last_seen || '' },
+        ],
+        note: `${kin > 1 ? `${kin} hosts on the map run ${p.malware}; the arcs join them. ` : ''}A listing on a threat feed, not an observed attack.`,
+        source: p.source || 'Threat feed',
+        coords,
+        actions: [{ label: 'Source record', href: p.reference }],
+      }));
     });
 
 
@@ -1322,24 +1407,34 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const accent = QUAD_COLOR[String(p.quad)] ?? '#9B978E';
-      const src = urlSafe(p.url);
-      const tone = Number(p.tone);
-      popup(coords, `
-      <div style="${pStyle}border:1px solid ${accent}66;min-width:250px;">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="width:7px;height:7px;border-radius:50%;background:${accent};box-shadow:0 0 8px ${accent};"></span>
-          <span style="color:${accent};font-size:10px;font-weight:700;letter-spacing:0.15em;">${htmlEsc(p.quad_label)}</span>
-        </div>
-        <div style="color:#E8E6E0;font-size:12px;font-weight:700;margin-bottom:8px;">${htmlEsc(p.name)}</div>
-        <div style="display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:10px;color:#9B978E;">
-          <span style="opacity:0.6;">Goldstein</span><span style="color:${Number(p.goldstein) < 0 ? '#FF3D3D' : '#00E676'};">${htmlEsc(p.goldstein)}</span>
-          <span style="opacity:0.6;">Avg tone</span><span style="color:${tone < 0 ? '#FF9500' : '#00E676'};">${htmlEsc(p.tone)}</span>
-          <span style="opacity:0.6;">Articles</span><span style="color:#E8E6E0;">${htmlEsc(p.articles)}</span>
-          <span style="opacity:0.6;">Country</span><span style="color:#E8E6E0;">${htmlEsc(p.country || '—')}</span>
-        </div>
-        <div style="margin-top:8px;font-size:9px;color:#5C5A54;">GDELT 2.0 · ${htmlEsc(String(p.date).slice(0, 16).replace('T', ' '))}Z</div>
-        ${src !== '#' ? `<a href="${src}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:${accent};border:1px solid ${accent}66;background:${accent}1a;">SOURCE ARTICLE</a>` : ''}
-      </div>`);
+      const tone = num(p.tone);
+      const goldstein = num(p.goldstein);
+      const articles = num(p.articles);
+      const sources = num(p.sources);
+      const root = String(p.root_code ?? '').padStart(2, '0');
+      const action = CAMEO_ROOTS[root];
+      const signed = (n: number) => (n > 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
+      popup(coords, popupCard({
+        accent,
+        kind: String(p.quad_label || 'GDELT event').toUpperCase(),
+        when: ago(p.date),
+        title: p.name || 'Unnamed place',
+        subtitle: action ? `${action}${p.event_code ? ` · CAMEO ${p.event_code}` : ''}` : undefined,
+        stats: [
+          { label: 'Goldstein', value: Number.isFinite(goldstein) ? signed(goldstein) : '—', tone: goldstein < 0 ? 'red' : goldstein > 0 ? 'green' : undefined, hint: goldstein < 0 ? 'destabilising' : goldstein > 0 ? 'stabilising' : 'neutral' },
+          { label: 'Tone', value: Number.isFinite(tone) ? signed(tone) : '—', hint: toneWord(tone).replace(' coverage', '').toLowerCase() || undefined },
+          { label: 'Articles', value: Number.isFinite(articles) ? articles.toLocaleString('en') : '—', hint: Number.isFinite(sources) && sources > 0 ? `${sources} source${sources === 1 ? '' : 's'}` : undefined },
+        ],
+        scale: Number.isFinite(goldstein) ? { min: -10, max: 10, value: goldstein, left: '−10 conflict', right: 'cooperation +10', caption: 'Goldstein rates the kind of event by its likely effect on a country’s stability.' } : undefined,
+        facts: [
+          { label: 'Reported by', value: hostOf(p.url) },
+          { label: 'Recorded', value: formatUtc(p.date) },
+        ],
+        note: 'GDELT reads news coverage worldwide and codes who did what to whom; the place is where the reporting says it happened.',
+        source: 'GDELT 2.0',
+        coords,
+        actions: [{ label: 'Source article', href: p.url }],
+      }));
     });
 
     // ── Cloudflare Radar: internet outage ──
@@ -1348,28 +1443,30 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       // MapLibre serialises feature properties, so booleans can arrive as strings.
-      const ongoing = p.ongoing === true || p.ongoing === 'true';
-      const accent = ongoing ? '#FFB300' : '#8B7325';
-      const src = urlSafe(p.url);
-      popup(coords, `
-      <div style="${pStyle}border:1px solid ${accent}66;min-width:250px;">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="width:7px;height:7px;border-radius:50%;background:${accent};box-shadow:0 0 8px ${accent};"></span>
-          <span style="color:${accent};font-size:10px;font-weight:700;letter-spacing:0.15em;">
-            ${ongoing ? 'ONGOING OUTAGE' : 'RESOLVED OUTAGE'}
-          </span>
-        </div>
-        <div style="color:#E8E6E0;font-size:12px;font-weight:700;margin-bottom:8px;">${htmlEsc(p.country_name)}</div>
-        ${p.description ? `<div style="color:#9B978E;font-size:10px;line-height:1.6;margin-bottom:8px;">${htmlEsc(p.description)}</div>` : ''}
-        <div style="display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:10px;color:#9B978E;">
-          <span style="opacity:0.6;">Cause</span><span style="color:#E8E6E0;">${htmlEsc(p.cause || 'Unspecified')}</span>
-          <span style="opacity:0.6;">Scope</span><span style="color:#E8E6E0;">${htmlEsc(p.scope || 'Nationwide')}</span>
-          <span style="opacity:0.6;">Started</span><span style="color:#E8E6E0;">${htmlEsc(String(p.start).slice(0, 16).replace('T', ' '))}</span>
-          ${p.end ? `<span style="opacity:0.6;">Ended</span><span style="color:#E8E6E0;">${htmlEsc(String(p.end).slice(0, 16).replace('T', ' '))}</span>` : ''}
-        </div>
-        <div style="margin-top:8px;font-size:9px;color:#5C5A54;">Cloudflare Radar</div>
-        ${src !== '#' ? `<a href="${src}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:${accent};border:1px solid ${accent}66;background:${accent}1a;">RADAR DETAIL</a>` : ''}
-      </div>`);
+      const ongoing = yes(p.ongoing);
+      const end = p.end && p.end !== 'null' ? p.end : null;
+      popup(coords, popupCard({
+        accent: ongoing ? '#FFB300' : '#8B7325',
+        kind: 'INTERNET OUTAGE',
+        when: ago(p.start) ? `began ${ago(p.start)}` : undefined,
+        chip: ongoing ? { text: 'Ongoing', tone: 'orange' } : { text: 'Resolved', tone: 'muted' },
+        title: p.country_name || p.country || 'Unknown country',
+        subtitle: p.description || undefined,
+        stats: [
+          { label: ongoing ? 'Disrupted for' : 'Lasted', value: formatDuration(p.start, end ?? Date.now()) || '—' },
+        ],
+        facts: [
+          { label: 'Scope', value: p.scope || 'Nationwide', wide: true },
+          { label: 'Cause', value: p.cause || 'Not stated' },
+          { label: 'Type', value: p.event_type ? titleCase(String(p.event_type).replace(/_/g, ' ')) : '' },
+          { label: 'Started', value: formatUtc(p.start) },
+          { label: 'Ended', value: end ? formatUtc(end) : ongoing ? 'Still ongoing' : '' },
+        ],
+        note: 'Cloudflare Radar flags an outage when traffic from a country or network drops well below its normal level.',
+        source: 'Cloudflare Radar',
+        coords,
+        actions: [{ label: 'Radar detail', href: p.url }],
+      }));
     });
 
     // ── Cloudflare Radar: attack origin share ──
@@ -1377,21 +1474,23 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
-      popup(coords, `
-      <div style="${pStyle}border:1px solid rgba(255,61,61,0.4);min-width:230px;">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
-          <span style="width:7px;height:7px;border-radius:50%;background:#FF3D3D;box-shadow:0 0 8px #FF3D3D;"></span>
-          <span style="color:#FF3D3D;font-size:10px;font-weight:700;letter-spacing:0.15em;">L3 ATTACK ORIGIN</span>
-        </div>
-        <div style="color:#E8E6E0;font-size:12px;font-weight:700;margin-bottom:8px;">${htmlEsc(p.country_name)}</div>
-        <div style="display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:10px;color:#9B978E;">
-          <span style="opacity:0.6;">Share</span><span style="color:#FF6B6B;font-weight:700;">${htmlEsc(p.share)}%</span>
-          <span style="opacity:0.6;">Code</span><span style="color:#E8E6E0;">${htmlEsc(p.country)}</span>
-        </div>
-        <div style="margin-top:8px;font-size:9px;color:#5C5A54;line-height:1.5;">
-          Share of observed layer-3 attack traffic by origin · Cloudflare Radar
-        </div>
-      </div>`);
+      const share = num(p.share);
+      const code = String(p.country || '').toLowerCase();
+      popup(coords, popupCard({
+        accent: '#FF3D3D',
+        kind: 'DDOS ATTACK ORIGIN',
+        title: p.country_name || p.country || 'Unknown country',
+        subtitle: 'Network-layer (L3) attack traffic',
+        stats: [
+          { label: 'Share', value: Number.isFinite(share) ? share.toFixed(share < 10 ? 1 : 0) : '—', unit: '%', hint: 'of all L3 attacks', tone: 'red' },
+          { label: 'Country', value: String(p.country || '—').toUpperCase() },
+        ],
+        scale: Number.isFinite(share) ? { min: 0, max: 50, value: share, left: '0%', right: '50%' } : undefined,
+        note: 'The share of the layer 3 attack traffic Cloudflare observed coming from this country. It is placed by where the packets came from, often hijacked machines, not by who directs them.',
+        source: 'Cloudflare Radar',
+        coords,
+        actions: /^[a-z]{2}$/.test(code) ? [{ label: 'Radar country page', href: `https://radar.cloudflare.com/${code}` }] : [],
+      }));
     });
 
     // ── GDELT Conflicts (with source article) ──
@@ -1404,25 +1503,55 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // used to guess a Liveuamap regional war map from the coordinates
       // instead, which sent every event outside the six hardcoded boxes — all
       // of the Americas, Asia and Oceania among them — to the Ukraine map.
-      const src = urlSafe(p.url);
       // GDACS is a natural-disaster feed. Every event here was headed
       // "CONFLICT EVENT" — on a live sample that mislabelled 342 of 369
       // events, nearly all of them wildfires.
       const KIND: Record<string, [string, string]> = {
-        earthquake: ['🌐 EARTHQUAKE',   '#FF9500'],
-        wildfire:   ['🔥 WILDFIRE',     '#FF6B1A'],
-        flood:      ['🌊 FLOOD',        '#00B0FF'],
-        weather:    ['🌀 TROPICAL CYCLONE', '#00E5FF'],
-        volcano:    ['🌋 VOLCANO',      '#FF3D3D'],
-        drought:    ['☀️ DROUGHT',      '#FFD500'],
+        earthquake: ['EARTHQUAKE',   '#FF9500'],
+        wildfire:   ['WILDFIRE',     '#FF6B1A'],
+        flood:      ['FLOOD',        '#00B0FF'],
+        weather:    ['TROPICAL CYCLONE', '#00E5FF'],
+        volcano:    ['VOLCANO',      '#FF3D3D'],
+        drought:    ['DROUGHT',      '#FFD500'],
       };
-      const [kindLabel, kindColor] = KIND[String(p.kind)] ?? ['⚠️ GLOBAL INCIDENT', '#FF3D3D'];
-
-      popup(coords, `<div style="${pStyle}border:1px solid ${kindColor}4d;">
-        <div style="color:${kindColor};font-size:12px;font-weight:700;margin-bottom:6px;">${kindLabel}</div>
-        <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;line-height:1.4;">${htmlEsc(p.name||'Unclassified incident')}</div>
-        ${src !== '#' ? `<a href="${src}" target="_blank" rel="noopener noreferrer" style="${linkStyle}flex:1;text-align:center;color:${kindColor};border:1px solid ${kindColor}66;background:${kindColor}26;display:inline-block;width:100%;box-sizing:border-box;margin-top:4px;">[ OPEN SOURCE ↗ ]</a>` : ''}
-      </div>`);
+      const [kindLabel, kindColor] = KIND[String(p.kind)] ?? ['DISASTER ALERT', '#FF3D3D'];
+      // GDACS alert levels estimate humanitarian impact.
+      const LEVEL: Record<string, [Tone, string]> = {
+        green: ['green', 'low impact'],
+        orange: ['orange', 'moderate impact'],
+        red: ['red', 'severe impact'],
+      };
+      const level = LEVEL[String(p.alert ?? '').toLowerCase()];
+      const people = num(p.populationValue);
+      const weeks = num(p.weeks);
+      const span = formatDuration(p.from, p.to);
+      const countries = String(p.country || '');
+      // A drought names a region and lists its countries; everything else names one place.
+      const title = p.eventName || (countries.split(',').length > 2 ? `${countries.split(',')[0].trim()} and ${countries.split(',').length - 1} more` : countries) || p.name || 'Unnamed event';
+      popup(coords, popupCard({
+        accent: kindColor,
+        kind: kindLabel,
+        when: p.kind === 'drought' ? undefined : ago(p.from),
+        chip: level ? { text: `${p.alert} alert`, tone: level[0] } : undefined,
+        title,
+        // A drought's description only repeats its alert level; its countries say more.
+        subtitle: (p.kind === 'drought' && countries ? countries : p.description || p.name) || undefined,
+        stats: [
+          { label: 'Alert', value: p.alert ? String(p.alert) : '—', tone: level?.[0], hint: level?.[1] },
+          { label: 'Duration', value: weeks > 0 ? String(weeks) : span ? span.split(' ').slice(0, 2).join(' ') : '—', unit: weeks > 0 ? (weeks === 1 ? 'week' : 'weeks') : undefined },
+          { label: 'Population', value: people > 0 ? compactNumber(people) : '—', hint: people > 0 ? (String(p.population || '').replace(/^[\d.,]+\s*(million|thousand)?\s*/i, '') || 'exposed') : 'not estimated' },
+        ],
+        facts: [
+          { label: 'GDACS impact', value: p.severity || '', wide: true },
+          { label: 'From', value: formatUtc(p.from).replace(/, 00:00 UTC$/, '') },
+          { label: 'To', value: formatUtc(p.to).replace(/, 00:00 UTC$/, '') },
+          { label: 'Status', value: p.current === undefined ? '' : yes(p.current) ? 'Current' : 'No longer current' },
+        ],
+        note: 'GDACS, run by the UN and the European Commission, rates each disaster by its likely humanitarian impact: green low, orange moderate, red severe enough to need international help.',
+        source: 'GDACS · EU JRC',
+        coords,
+        actions: [{ label: 'GDACS report', href: p.url }],
+      }));
     });
 
     // ── Global Event / Conflict Markers ──
@@ -1431,21 +1560,25 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.severity === 'war' ? '#FF1744' : p.severity === 'high' ? '#FF9500' : '#FFD500';
-      let headlines: { title?: string; url?: string; source?: string }[] = [];
-      try { headlines = JSON.parse(p.headlines || '[]'); } catch { /* none */ }
+      const sevTone: Tone = p.severity === 'war' ? 'red' : p.severity === 'high' ? 'orange' : 'yellow';
+      const headlines = list<{ title?: string; url?: string; source?: string; published?: string }>(p.headlines);
       const count = Number(p.headlineCount) || 0;
-      const headlineList = headlines.map(h => `<a href="${urlSafe(h.url)}" target="_blank" rel="noopener noreferrer" style="display:block;color:#C9C5BC;text-decoration:none;font-size:10px;line-height:1.35;margin-top:5px;">${htmlEsc(h.title)} <span style="color:#5C5A54;">· ${htmlEsc(h.source)}</span></a>`).join('');
-      popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
-        <div style="color:${color};font-size:12px;font-weight:700;margin-bottom:6px;">⚠️ ${htmlEsc(p.label || 'CONFLICT ZONE')}</div>
-        <div style="font-size:10px;color:#E8E6E0;margin-bottom:8px;line-height:1.4;">${htmlEsc(p.description || '')}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;margin-bottom:8px;">
-          <div><span style="color:#5C5A54;">SEVERITY</span><br/><span style="color:${color};">${(p.severity||'unknown').toUpperCase()}</span></div>
-          <div><span style="color:#5C5A54;">IN THE NEWS</span><br/><span style="color:#E8E6E0;">${count} headline${count === 1 ? '' : 's'}</span></div>
-        </div>
-        ${headlineList ? `<div style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.06);margin-bottom:8px;"><div style="font-size:8.5px;letter-spacing:0.14em;color:#5C5A54;">HEADLINES THAT MENTION IT</div>${headlineList}</div>` : ''}
-        <div style="font-size:8.5px;color:#5C5A54;line-height:1.4;margin-bottom:6px;">The zone and its severity come from a list OSIRIS keeps by hand, not from a live measurement.</div>
-        ${p.sourceUrl ? `<a href="${urlSafe(p.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="${linkStyle}flex:1;text-align:center;color:${color};border:1px solid ${color}40;background:${color}15;display:inline-block;width:100%;box-sizing:border-box;margin-top:4px;">[ OPEN SOURCE ↗ ]</a>` : ''}
-      </div>`);
+      popup(coords, popupCard({
+        accent: color,
+        kind: 'CONFLICT ZONE',
+        chip: { text: p.severity === 'war' ? 'Active war' : `${p.severity || 'unknown'} severity`, tone: sevTone },
+        title: titleCase(p.label || 'Conflict zone'),
+        subtitle: p.description || undefined,
+        stats: [
+          { label: 'Severity', value: titleCase(p.severity || 'unknown'), tone: sevTone },
+          { label: 'In the news', value: String(count), hint: count === 1 ? 'headline now' : 'headlines now' },
+        ],
+        list: { heading: 'Headlines that mention it', items: headlines.map(h => ({ text: h.title || '', href: h.url, meta: [h.source, relativeTime(h.published)].filter(Boolean).join(' · ') })) },
+        note: 'The zone and its severity come from a list OSIRIS keeps by hand, not a live measurement. The headlines are live.',
+        source: 'OSIRIS watch list',
+        coords,
+        actions: [{ label: 'Live map', href: p.sourceUrl }],
+      }));
     });
 
 
@@ -1464,22 +1597,23 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         const p = e.features[0].properties as any;
         const coords = e.lngLat;
         const srcUrl = p.url || SDK_SOURCE_URLS[p.source] || 'https://osirisai.live';
-        const domainLabel = p.domain === 'SEA' ? '⚓ MARITIME' : p.domain === 'AIR' ? '✈ AIR CORRIDOR' : '🛡 NAVAL INTEL';
+        const domainLabel = p.domain === 'SEA' ? 'MARITIME LINK' : p.domain === 'AIR' ? 'AIR CORRIDOR' : 'NAVAL INTEL';
         const domainColor = p.domain === 'SEA' ? '#4FC3F7' : p.domain === 'AIR' ? '#B3E5FC' : '#81D4FA';
-        const linkStyle = 'text-decoration:none;padding:3px 8px;border-radius:4px;font-size:9px;font-weight:700;letter-spacing:0.05em;';
-        popup([coords.lng, coords.lat], `<div style="${pStyle}border:1px solid ${domainColor}40;">
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
-            <div style="width:8px;height:8px;border-radius:50%;background:${domainColor};box-shadow:0 0 8px ${domainColor};"></div>
-            <span style="color:${domainColor};font-size:11px;font-weight:700;letter-spacing:0.1em;">${domainLabel}</span>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:9px;margin-bottom:8px;">
-            <div><span style="color:#5C5A54;">FROM</span><br/><span style="color:#E8E6E0;">${htmlEsc(p.fromName || 'Origin')}</span></div>
-            <div><span style="color:#5C5A54;">TO</span><br/><span style="color:#E8E6E0;">${htmlEsc(p.toName || 'Destination')}</span></div>
-            <div><span style="color:#5C5A54;">DOMAIN</span><br/><span style="color:${domainColor};">${p.domain}</span></div>
-            <div><span style="color:#5C5A54;">SOURCE</span><br/><a href="${urlSafe(srcUrl)}" target="_blank" style="color:${domainColor};text-decoration:underline;cursor:pointer;">${htmlEsc(p.source || 'OSIRIS')}</a></div>
-          </div>
-          <a href="${urlSafe(srcUrl)}" target="_blank" style="${linkStyle}color:${domainColor};border:1px solid ${domainColor}40;background:${domainColor}18;display:inline-block;margin-top:4px;">OPEN SOURCE ↗</a>
-        </div>`);
+        popup([coords.lng, coords.lat], popupCard({
+          accent: domainColor,
+          kind: domainLabel,
+          title: `${p.fromName || 'Origin'} → ${p.toName || 'Destination'}`,
+          subtitle: p.source ? `Reported by ${p.source}` : undefined,
+          facts: [
+            { label: 'From', value: p.fromName || 'Origin' },
+            { label: 'To', value: p.toName || 'Destination' },
+            { label: 'Domain', value: p.domain === 'SEA' ? 'Sea' : p.domain === 'AIR' ? 'Air' : 'Intelligence' },
+            { label: 'Source', value: p.source || 'OSIRIS' },
+          ],
+          source: 'OSIRIS SDK',
+          coords: [coords.lng, coords.lat],
+          actions: [{ label: 'Open source', href: srcUrl }],
+        }));
       });
     });
 
@@ -1495,28 +1629,26 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const posted = p.status === 'reported';
       const c = p.status === 'online' ? '#FF6D00' : posted ? '#FFAB40' : '#8A8880';
       const place = p.location_precision === 'city'
-        ? 'Marker sits at the address\'s own geolocation (city level).'
-        : 'Marker sits at the hosting country\'s centroid, not the host\'s location.';
-      const row = (label: string, value: string, color = '#E8E6E0', mono = false) =>
-        `<div><span style="color:#5C5A54;font-size:7px;letter-spacing:0.1em;">${label}</span><br/><span style="color:${color};${mono ? 'font-family:monospace;' : ''}">${value}</span></div>`;
-      popup(coords, `<div style="${pStyle}border:1px solid ${c}40;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid ${c}30;padding-bottom:6px;margin-bottom:8px;">
-          <div style="color:${c};font-size:12px;font-weight:700;letter-spacing:0.12em;">${posted ? 'REPORTED C2 SERVER' : 'BOTNET C2 SERVER'}</div>
-          <div style="font-size:8px;padding:2px 6px;border-radius:3px;font-weight:700;letter-spacing:0.1em;background:${c}20;color:${c};border:1px solid ${c}50;">${htmlEsc((p.status || 'unknown').toUpperCase())}</div>
-        </div>
-        <div style="color:#E8E6E0;font-size:11px;font-weight:bold;margin-bottom:10px;">${htmlEsc(p.malware || 'Family not reported')}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:9px;margin-bottom:8px;background:rgba(0,0,0,0.35);padding:8px;border-radius:4px;border:1px solid rgba(255,255,255,0.04);">
-          ${row('C2 ADDRESS', htmlEsc(p.ip || '—'), '#00E5FF', true)}
-          ${row('PORT', htmlEsc(String(p.port ?? '—')), '#FFD600', true)}
-          ${row('HOSTED IN', htmlEsc([p.city, p.country].filter(Boolean).join(', ') || 'Not reported'))}
-          ${row('AS', htmlEsc(p.as_number ? `AS${p.as_number}` : '—'), '#E8E6E0', true)}
-          ${row(posted ? 'REPORTED' : 'FIRST SEEN', htmlEsc(p.first_seen || 'Not reported'))}
-          ${row(posted ? 'REPORTED BY' : 'LAST ONLINE', htmlEsc(posted ? (p.reporter ? `@${p.reporter}` : 'Not named') : (p.last_online || 'Not reported')))}
-        </div>
-        ${p.hostname ? `<div style="font-size:9px;color:#8A8880;margin-bottom:8px;font-family:monospace;word-break:break-all;">${htmlEsc(p.hostname)}</div>` : ''}
-        <div style="font-size:8px;color:#5C5A54;line-height:1.5;margin-bottom:8px;">${posted ? 'A researcher\'s report, not an observed attack.' : 'Blocklist entry, not an observed attack.'} ${place}</div>
-        <div style="font-size:7px;color:#5C5A54;text-align:center;letter-spacing:0.1em;">SOURCE: <a href="${urlSafe(p.reference || p.source_url || 'https://feodotracker.abuse.ch/browse/')}" target="_blank" style="color:${c};text-decoration:underline;">${posted ? 'THE POST ON X' : 'ABUSE.CH FEODO TRACKER'} ↗</a></div>
-      </div>`);
+        ? 'The marker sits at the address’s own geolocation, at city level.'
+        : 'The marker sits at the hosting country’s centre, not at the host.';
+      popup(coords, popupCard({
+        accent: c,
+        kind: posted ? 'REPORTED C2 SERVER' : 'BOTNET C2 SERVER',
+        chip: { text: p.status || 'unknown', tone: p.status === 'online' ? 'orange' : posted ? 'yellow' : 'muted' },
+        title: p.malware || 'Family not reported',
+        subtitle: p.hostname || undefined,
+        facts: [
+          { label: 'C2 address', value: `${p.ip || '—'}${p.port ? `:${p.port}` : ''}`, code: true, wide: true },
+          { label: 'Hosted in', value: [p.city, p.country].filter(Boolean).join(', ') || 'Not reported' },
+          { label: 'Network', value: p.as_number ? `AS${p.as_number}` : '—' },
+          { label: posted ? 'Reported' : 'First seen', value: formatUtc(p.first_seen) || p.first_seen || 'Not reported' },
+          { label: posted ? 'Reported by' : 'Last online', value: posted ? (p.reporter ? `@${p.reporter}` : 'Not named') : (formatUtc(p.last_online) || p.last_online || 'Not reported') },
+        ],
+        note: `${posted ? 'A researcher’s report, not an observed attack.' : 'A blocklist entry, not an observed attack.'} ${place}`,
+        source: posted ? 'Post on X' : 'abuse.ch Feodo Tracker',
+        coords,
+        actions: [{ label: posted ? 'The post' : 'Feodo Tracker', href: p.reference || p.source_url || 'https://feodotracker.abuse.ch/browse/' }],
+      }));
     });
 
     // ── Generic hover for clickables ──
@@ -1530,14 +1662,29 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features?.[0]?.properties;
       if (!p) return;
       const coords = e.features[0].geometry.coordinates.slice();
-      popup(coords, `<div style="${pStyle}border:1px solid rgba(255,61,61,0.5);">
-        <div style="color:#FF3D3D;font-size:12px;font-weight:700;margin-bottom:6px;">🎯 TARGET: ${htmlEsc(p.id)}</div>
-        <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;">${htmlEsc(p.city || 'Unknown')}, ${htmlEsc(p.country || 'Unknown')} — ${htmlEsc(p.isp || 'Unknown ISP')}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
-          <div><span style="color:#5C5A54;">TYPE</span><br/><span style="color:#00E5FF;">${(p.type || 'UNKNOWN').toUpperCase()}</span></div>
-          <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°</span></div>
-        </div>
-      </div>`);
+      const known = (v: unknown) => (v && v !== 'Unknown' ? String(v) : '');
+      const self = p.type === 'self_track';
+      const ble = p.source === 'BLE';
+      const isIp = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+:[0-9a-f:]*$/i.test(String(p.id || ''));
+      const place = [known(p.city), known(p.country)].filter(Boolean).join(', ');
+      popup(coords, popupCard({
+        accent: '#FF3D3D',
+        kind: self ? 'YOUR CONNECTION' : ble ? 'BLUETOOTH DEVICE' : 'RECON TARGET',
+        when: ago(p.timestamp) ? `located ${ago(p.timestamp)}` : undefined,
+        title: p.name || p.id || 'Unnamed target',
+        subtitle: place || undefined,
+        facts: [
+          { label: isIp ? 'IP address' : 'ID', value: p.name ? String(p.id ?? '') : '', code: true, wide: true },
+          { label: 'Provider', value: known(p.isp) },
+          { label: 'Organisation', value: known(p.org) !== known(p.isp) ? known(p.org) : '' },
+          { label: 'Network', value: known(p.as), wide: true },
+          { label: 'Type', value: self || ble ? '' : titleCase(String(p.type || '').replace(/_/g, ' ')) },
+        ],
+        note: isIp ? 'IP geolocation finds where the network is registered, usually a city, not the device itself.' : undefined,
+        source: ble ? 'Bluetooth scan' : 'OSIRIS Recon',
+        coords,
+        actions: isIp ? [{ label: 'Shodan host', href: `https://www.shodan.io/host/${encodeURIComponent(p.id)}` }] : [],
+      }));
     });
 
     // ── SCM Suppliers ──
@@ -1546,23 +1693,23 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.risk_level === 'CRITICAL' ? '#FF1744' : p.risk_level === 'HIGH' ? '#FF9500' : '#00BCD4';
-      const activeThreats = p.active_threats ? JSON.parse(p.active_threats) : [];
-      
-      let threatsHtml = '';
-      if (activeThreats.length > 0) {
-        threatsHtml = `<div style="margin-top:8px;padding-top:6px;border-top:1px solid ${color}40;color:${color};font-size:9px;font-weight:bold;">
-          ACTIVE THREATS:<br/>${activeThreats.map((t: string) => `⚠ ${htmlEsc(t)}`).join('<br/>')}
-        </div>`;
-      }
-
-      popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
-        <div style="color:${color};font-size:12px;font-weight:700;margin-bottom:4px;">🏢 ${htmlEsc(p.name)}</div>
-        <div style="font-size:9px;color:#aaa;margin-bottom:8px;">${htmlEsc(p.category)} | ${htmlEsc(p.city)}, ${htmlEsc(p.country)}</div>
-        <div style="display:grid;grid-template-columns:1fr;gap:4px;font-size:11px;">
-          <div><span style="color:#5C5A54;font-size:9px;">SCM RISK LEVEL</span><br/><span style="color:${color};font-weight:bold;">${p.risk_level}</span></div>
-        </div>
-        ${threatsHtml}
-      </div>`);
+      const riskTone: Tone = p.risk_level === 'CRITICAL' ? 'red' : p.risk_level === 'HIGH' ? 'orange' : 'blue';
+      const activeThreats = list<string>(p.active_threats);
+      popup(coords, popupCard({
+        accent: color,
+        kind: 'SUPPLIER',
+        chip: p.risk_level ? { text: `${p.risk_level} risk`, tone: riskTone } : undefined,
+        title: p.name || 'Unnamed supplier',
+        subtitle: [p.category, [p.city, p.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || undefined,
+        stats: [
+          { label: 'Supply-chain risk', value: titleCase(p.risk_level || 'unknown'), tone: riskTone },
+          { label: 'Active threats', value: String(activeThreats.length), tone: activeThreats.length ? riskTone : undefined },
+        ],
+        list: { heading: 'Active threats', items: activeThreats.map(t => ({ text: String(t) })) },
+        source: 'OSIRIS supply chain',
+        coords,
+        actions: [satelliteView(coords[0], coords[1])],
+      }));
     });
 
     // ── IP Sweep device click ──
@@ -1570,21 +1717,33 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features?.[0]?.properties;
       if (!p) return;
       const coords = e.features[0].geometry.coordinates.slice();
-      const ports = JSON.parse(p.ports || '[]');
-      const vulns = JSON.parse(p.vulns || '[]');
-      const hostnames = JSON.parse(p.hostnames || '[]');
-      const riskColors: Record<string, string> = { CRITICAL: '#FF3D3D', HIGH: '#FF6B00', MEDIUM: '#FFD700', LOW: '#76FF03', INFO: '#5C5A54' };
-      popup(coords, `<div style="font-family:monospace;font-size:11px;color:#E8E6E0;">
-        <div style="font-size:13px;font-weight:bold;margin-bottom:6px;color:${p.color};">${p.device_type}</div>
-        <div style="font-size:12px;margin-bottom:8px;color:#fff;">${p.ip}</div>
-        ${hostnames.length > 0 ? `<div style="font-size:9px;color:#8A8880;margin-bottom:6px;">${hostnames.join(', ')}</div>` : ''}
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
-          <div><span style="color:#5C5A54;">PORTS</span><br/><span style="color:#E8E6E0;">${ports.length}</span></div>
-          <div><span style="color:#5C5A54;">RISK</span><br/><span style="color:${riskColors[p.risk_level] || '#666'};">${p.risk_level}</span></div>
-        </div>
-        <div style="font-size:9px;color:#8A8880;margin-bottom:6px;">Open: ${ports.slice(0, 12).join(', ')}${ports.length > 12 ? ' ...' : ''}</div>
-        ${vulns.length > 0 ? `<div style="font-size:9px;color:#FF3D3D;margin-bottom:6px;">⚠ CVEs: ${vulns.slice(0, 5).join(', ')}${vulns.length > 5 ? ` +${vulns.length - 5} more` : ''}</div>` : ''}
-      </div>`);
+      const ports = list<number | string>(p.ports);
+      const vulns = list<string>(p.vulns);
+      const hostnames = list<string>(p.hostnames);
+      const tags = list<string>(p.tags);
+      const riskTones: Record<string, Tone> = { CRITICAL: 'red', HIGH: 'orange', MEDIUM: 'yellow', LOW: 'green', INFO: 'muted' };
+      const riskTone = riskTones[String(p.risk_level)];
+      popup(coords, popupCard({
+        accent: typeof p.color === 'string' ? p.color : '#FF3D3D',
+        kind: String(p.device_type || 'Device').toUpperCase(),
+        chip: p.risk_level ? { text: `${p.risk_level} risk`, tone: riskTone } : undefined,
+        title: p.ip || 'Unknown host',
+        subtitle: hostnames.length ? hostnames.slice(0, 3).join(', ') : undefined,
+        stats: [
+          { label: 'Open ports', value: String(ports.length) },
+          { label: 'Known CVEs', value: String(vulns.length), tone: vulns.length ? 'red' : undefined },
+          { label: 'Risk', value: titleCase(p.risk_level || 'unknown'), tone: riskTone },
+        ],
+        facts: [
+          { label: 'Ports', value: ports.slice(0, 24).join(', ') + (ports.length > 24 ? ` +${ports.length - 24}` : ''), code: true, wide: true },
+          { label: 'Tags', value: tags.join(', '), wide: true },
+        ],
+        list: { heading: 'Vulnerabilities', items: vulns.slice(0, 6).map(v => ({ text: String(v), href: `https://nvd.nist.gov/vuln/detail/${encodeURIComponent(String(v))}`, meta: 'NVD' })) },
+        note: 'Ports and CVEs come from Shodan’s last crawl of this address. A listed CVE matches the software version seen, not a confirmed exploit.',
+        source: 'Shodan InternetDB',
+        coords,
+        actions: p.ip ? [{ label: 'Shodan host', href: `https://www.shodan.io/host/${encodeURIComponent(p.ip)}` }] : [],
+      }));
     });
 
     // ── Balloons / Sondes ──
@@ -1592,16 +1751,25 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
-      popup(coords, `<div style="${pStyle}border:1px solid ${p.color}40;">
-        <div style="color:${p.color};font-size:12px;font-weight:700;letter-spacing:0.1em;margin-bottom:4px;">🎈 ${p.callsign}</div>
-        <div style="font-size:9px;color:#aaa;margin-bottom:8px;">${p.type.toUpperCase()} / STATUS: ${p.status.toUpperCase()}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
-          <div><span style="color:#5C5A54;">ALTITUDE</span><br/><span style="color:#E8E6E0;">${p.altitude} m</span></div>
-          <div><span style="color:#5C5A54;">SPEED</span><br/><span style="color:#E8E6E0;">${Math.round(p.speed)} km/h</span></div>
-          <div><span style="color:#5C5A54;">VERT RATE</span><br/><span style="color:${p.verticalRate > 0 ? '#00E676' : '#FF3D3D'};">${p.verticalRate.toFixed(1)} m/s</span></div>
-          <div><span style="color:#5C5A54;">TEMP</span><br/><span style="color:#E8E6E0;">${p.temperature}°C</span></div>
-        </div>
-      </div>`);
+      const alt = num(p.altitude);
+      const climb = num(p.verticalRate);
+      const speed = num(p.speed);
+      const temp = num(p.temperature);
+      popup(coords, popupCard({
+        accent: typeof p.color === 'string' ? p.color : '#B3E5FC',
+        kind: String(p.type || 'Balloon').toUpperCase(),
+        chip: p.status ? { text: String(p.status) } : undefined,
+        title: p.callsign || 'Unnamed balloon',
+        subtitle: Number.isFinite(climb) ? (climb > 0.5 ? 'Climbing' : climb < -0.5 ? 'Descending' : 'Holding altitude') : undefined,
+        stats: [
+          { label: 'Altitude', value: Number.isFinite(alt) ? Math.round(alt).toLocaleString('en') : '—', unit: 'm' },
+          { label: 'Speed', value: Number.isFinite(speed) ? String(Math.round(speed)) : '—', unit: 'km/h' },
+          { label: 'Climb', value: Number.isFinite(climb) ? climb.toFixed(1) : '—', unit: 'm/s', tone: climb > 0 ? 'green' : climb < 0 ? 'orange' : undefined },
+          { label: 'Air temp', value: Number.isFinite(temp) ? String(Math.round(temp)) : '—', unit: '°C' },
+        ],
+        source: 'Radiosonde telemetry',
+        coords,
+      }));
     });
 
     // ── Radiation ──
@@ -1610,15 +1778,23 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.status === 'DANGER' ? '#FF1744' : p.status === 'WARNING' ? '#FF9500' : '#AB47BC';
-      popup(coords, `<div style="${pStyle}border:1px solid ${color}40;">
-        <div style="color:${color};font-size:12px;font-weight:700;margin-bottom:4px;">☢️ ${p.name}</div>
-        <div style="font-size:9px;color:#aaa;margin-bottom:8px;">${p.city}, ${p.country}</div>
-        <div style="display:grid;grid-template-columns:1fr;gap:4px;font-size:11px;">
-          <div><span style="color:#5C5A54;font-size:9px;">READING</span><br/><span style="color:${color};font-weight:bold;">${p.reading} nSv/h</span></div>
-          <div><span style="color:#5C5A54;font-size:9px;">STATUS</span><br/><span style="color:${color};">${p.status}</span></div>
-          <div><span style="color:#5C5A54;font-size:9px;">NETWORK</span><br/><span style="color:#E8E6E0;">${p.network}</span></div>
-        </div>
-      </div>`);
+      const tone: Tone = p.status === 'DANGER' ? 'red' : p.status === 'WARNING' ? 'orange' : 'green';
+      const reading = num(p.reading);
+      popup(coords, popupCard({
+        accent: color,
+        kind: 'RADIATION MONITOR',
+        chip: p.status ? { text: String(p.status), tone } : undefined,
+        title: p.name || 'Monitoring station',
+        subtitle: [p.city, p.country].filter(Boolean).join(', ') || undefined,
+        stats: [
+          { label: 'Dose rate', value: Number.isFinite(reading) ? Math.round(reading).toLocaleString('en') : '—', unit: 'nSv/h', tone, hint: Number.isFinite(reading) ? `${(reading / 1000).toFixed(2)} µSv/h` : undefined },
+          { label: 'Network', value: p.network || '—' },
+        ],
+        scale: Number.isFinite(reading) ? { min: 0, max: 1000, value: reading, left: '0', right: '1,000 nSv/h' } : undefined,
+        note: 'Natural outdoor background is usually between about 50 and 200 nSv/h; rain, altitude and local rock can lift it for a while.',
+        source: p.network || 'Radiation network',
+        coords,
+      }));
     });
 
     // ── Maritime Ships ──
@@ -1627,23 +1803,30 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const color = p.type === 'military' ? '#FF1744' : p.type === 'tanker' ? '#FF9500' : '#00E5FF';
-      const icon = p.type === 'military' ? '⚔️' : p.type === 'tanker' ? '🛢️' : '🚢';
-      
-      popup(coords, `<div style="${pStyle}border:1px solid ${color}60;box-shadow:inset 0 0 12px ${color}15;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid ${color}40;padding-bottom:6px;margin-bottom:8px;">
-          <div style="color:${color};font-size:12px;font-weight:700;letter-spacing:0.1em;">${icon} [ ${(p.type||'VESSEL').toUpperCase()} ]</div>
-          <div style="color:#5C5A54;font-size:9px;">FLAG: ${p.flag||'UNK'}</div>
-        </div>
-        <div style="color:#E8E6E0;font-size:11px;font-weight:bold;margin-bottom:10px;">${p.name || 'UNIDENTIFIED VESSEL'}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:9px;margin-bottom:8px;background:rgba(0,0,0,0.3);padding:6px;border-radius:4px;">
-          <div><span style="color:#5C5A54;">SPEED</span><br/><span style="color:${color};font-family:monospace;">${Number(p.speed).toFixed(1)} kn</span></div>
-          <div><span style="color:#5C5A54;">HEADING</span><br/><span style="color:${color};font-family:monospace;">${Number(p.heading).toFixed(0)}°</span></div>
-          <div><span style="color:#5C5A54;">LATITUDE</span><br/><span style="color:#E8E6E0;font-family:monospace;">${coords[1].toFixed(4)}°</span></div>
-          <div><span style="color:#5C5A54;">LONGITUDE</span><br/><span style="color:#E8E6E0;font-family:monospace;">${coords[0].toFixed(4)}°</span></div>
-        </div>
-        <div><span style="color:#5C5A54;font-size:9px;">DESTINATION: </span><span style="color:#E8E6E0;font-size:9px;">${p.destination || 'UNKNOWN'}</span></div>
-        <a href="https://www.marinetraffic.com/en/ais/details/ships/mmsi:${p.mmsi}" target="_blank" style="${linkStyle}flex:1;text-align:center;color:${color};border:1px solid ${color}40;background:${color}15;display:inline-block;width:100%;box-sizing:border-box;margin-top:4px;">[ OPEN SOURCE ↗ ]</a>
-      </div>`);
+      const speed = num(p.speed);
+      const heading = num(p.heading);
+      const mmsi = String(p.mmsi ?? '').replace(/\D/g, '');
+      const moving = Number.isFinite(speed) && speed >= 0.5;
+      popup(coords, popupCard({
+        accent: color,
+        kind: `${String(p.type || 'vessel').toUpperCase()} VESSEL`,
+        when: ago(p.timestamp) ? `fix ${ago(p.timestamp)}` : undefined,
+        chip: p.flag ? { text: `Flag ${p.flag}` } : undefined,
+        title: p.name || 'Unidentified vessel',
+        subtitle: p.destination ? `Bound for ${p.destination}` : 'Destination not broadcast',
+        stats: [
+          { label: 'Speed', value: Number.isFinite(speed) ? speed.toFixed(1) : '—', unit: 'kn', hint: Number.isFinite(speed) ? (moving ? 'under way' : 'stopped or at anchor') : undefined },
+          { label: 'Heading', value: Number.isFinite(heading) && heading < 360 ? `${Math.round(heading)}°` : '—', hint: Number.isFinite(heading) && heading < 360 ? compassPoint(heading) : undefined },
+        ],
+        facts: [
+          { label: 'MMSI', value: mmsi, code: true },
+          { label: 'Position', value: formatCoords(coords[0], coords[1], 4) },
+        ],
+        note: 'Position, speed and course from the ship’s own AIS transponder. Ships can switch AIS off or broadcast a false position.',
+        source: 'AIS',
+        coords,
+        actions: mmsi ? [{ label: 'MarineTraffic', href: `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${mmsi}` }] : [],
+      }));
     });
 
     // ── Weather Events (NASA EONET + NOAA/NWS + GDACS) ──
@@ -1651,18 +1834,55 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
-      const iconEmoji = p.icon === 'cyclone' ? '🌀' : p.icon === 'volcano' ? '🌋' : p.icon === 'flood' ? '🌊' : p.icon === 'drought' ? '🏜️' : p.icon === 'ice' ? '🧊' : p.icon === 'weather' ? '⚠️' : '⚡';
-      popup(coords, `<div style="${pStyle}border:1px solid rgba(224,64,251,0.3);">
-        <div style="color:#E040FB;font-size:14px;font-weight:700;margin-bottom:6px;">${iconEmoji} ${p.type || 'Weather Event'}</div>
-        <div style="font-size:10px;color:#E8E6E0;margin-bottom:8px;line-height:1.4;">${p.title || 'Unknown event'}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;margin-bottom:8px;">
-          <div><span style="color:#5C5A54;">SEVERITY</span><br/><span style="color:${p.severity === 'high' ? '#FF1744' : '#FFD700'};">${(p.severity||'low').toUpperCase()}</span></div>
-          <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°</span></div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          ${p.source ? `<a href="${p.source}" target="_blank" style="${linkStyle}color:#E040FB;border:1px solid rgba(224,64,251,0.4);background:rgba(224,64,251,0.1);">📡 SOURCE</a>` : ''}
-        </div>
-      </div>`);
+      const provider = String(p.provider || '');
+      const nws = provider === 'NOAA/NWS';
+      const gdacs = provider === 'GDACS';
+      const sevTone: Tone = p.severity === 'high' ? 'red' : p.severity === 'medium' ? 'orange' : 'yellow';
+      // NWS's own severity word when it sent one; otherwise ours.
+      const NWS_TONE: Record<string, Tone> = { Extreme: 'red', Severe: 'orange', Moderate: 'yellow', Minor: 'muted' };
+      const GDACS_TONE: Record<string, Tone> = { Red: 'red', Orange: 'orange', Green: 'green' };
+      const level = p.levelText && p.levelText !== 'Unknown' ? String(p.levelText) : '';
+      const levelTone = (nws ? NWS_TONE[level] : gdacs ? GDACS_TONE[level] : undefined) ?? sevTone;
+      const area = String(p.area || '');
+      const shortArea = area.length > 150 ? `${area.slice(0, 147).replace(/[;,]\s*[^;,]*$/, '')}…` : area;
+      const expires = toTime(p.expires);
+      const people = gdacs ? splitFigure(p.population) : null;
+      const stats: Stat[] = nws
+        ? [
+            { label: 'Severity', value: level || titleCase(p.severity || 'unknown'), tone: levelTone },
+            { label: 'Urgency', value: p.urgency && p.urgency !== 'Unknown' ? String(p.urgency) : '—' },
+            { label: 'Certainty', value: p.certainty && p.certainty !== 'Unknown' ? String(p.certainty) : '—' },
+          ]
+        : gdacs
+          ? [
+              { label: 'Alert', value: level || '—', tone: levelTone },
+              { label: 'People exposed', value: people?.value || '—', hint: people?.unit },
+            ]
+          : [{ label: 'Severity', value: titleCase(p.severity || 'low'), tone: sevTone }];
+      const facts: Fact[] = [
+        { label: nws ? 'Issued' : 'Reported', value: formatUtc(p.date) },
+        { label: 'Expires', value: expires ? `${formatUtc(expires)} (${relativeTime(expires)})` : '' },
+        { label: 'Issued by', value: p.issuer ? String(p.issuer) : '', wide: true },
+        { label: 'Impact', value: gdacs && p.impact ? String(p.impact) : '', wide: true },
+        // The first area is the subtitle; the full list only when there are more.
+        { label: 'Areas', value: nws && area.includes(';') ? shortArea : '', wide: true },
+      ];
+      popup(coords, popupCard({
+        accent: '#E040FB',
+        kind: nws ? 'NWS ALERT' : gdacs ? 'GDACS ALERT' : 'NATURAL EVENT',
+        when: ago(p.date),
+        chip: nws && expires && expires < Date.now() ? { text: 'Expired', tone: 'muted' } : level ? { text: gdacs ? `${level} alert` : level, tone: levelTone } : undefined,
+        title: nws ? (p.type || 'Weather alert') : gdacs ? (area || p.title || p.type || 'Event') : (p.title || p.type || 'Natural event'),
+        subtitle: nws ? (area.split(';')[0] || undefined) : gdacs ? (p.type || undefined) : (p.type && p.type !== p.title ? p.type : undefined),
+        stats,
+        facts,
+        note: gdacs ? 'GDACS rates each disaster by its likely humanitarian impact: green low, orange moderate, red severe.' : undefined,
+        source: nws ? 'National Weather Service' : gdacs ? 'GDACS · EU JRC' : 'NASA EONET',
+        coords,
+        actions: nws
+          ? [{ label: 'Local forecast', href: `https://forecast.weather.gov/MapClick.php?lat=${coords[1].toFixed(4)}&lon=${coords[0].toFixed(4)}` }, { label: 'Alert record', href: p.source }]
+          : [{ label: gdacs ? 'GDACS report' : 'Source', href: p.source }],
+      }));
     });
 
     // ── Nuclear Infrastructure ──
@@ -1681,33 +1901,34 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         status === 'Under Construction' ? '#FFA726' :
         '#26A69A';
 
+      const statusTone: Tone =
+        status.includes('SEISMIC RISK') ? 'orange' :
+        status === 'Active Conflict Zone' ? 'red' :
+        status.includes('Decommission') ? 'muted' :
+        status === 'Under Construction' ? 'yellow' :
+        'green';
+
       // A facility with no reactor (waste storage, enrichment) and a research
       // reactor rated in thermal MW both carry 0 here — neither is an electrical
       // figure, so both render as "—" rather than as a real 0 MWe.
-      const row = (label: string, value: string, color = '#E8E6E0') =>
-        `<div><span style="color:#5C5A54;">${label}</span><br/><span style="color:${color};">${value}</span></div>`;
-
-      const ref = p.sourceUrl
-        ? `<a href="${htmlEsc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:${accent};border:1px solid ${accent}66;background:${accent}1A;">REFERENCE</a>`
-        : '';
-
-      popup(coords, `<div style="${pStyle}border:1px solid ${accent}4D;">
-        <div style="color:${accent};font-size:14px;font-weight:700;margin-bottom:2px;">☢️ ${htmlEsc(p.name || 'Nuclear Facility')}</div>
-        <div style="color:#5C5A54;font-size:9px;letter-spacing:0.1em;margin-bottom:10px;">${htmlEsc([p.city, p.country].filter(Boolean).join(', ')) || '—'}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 6px;font-size:9px;">
-          ${row('STATUS', htmlEsc(status) || '—', accent)}
-          ${row('OWNER', htmlEsc(p.owner) || '—')}
-          ${row('REACTORS', p.reactors ? htmlEsc(p.reactors) : '—', accent)}
-          ${row('CAPACITY', p.capacityMW ? `${Number(p.capacityMW).toLocaleString()} MWe` : '—')}
-        </div>
-        <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);font-size:9px;color:#5C5A54;">
-          ${coords[1].toFixed(3)}°, ${coords[0].toFixed(3)}°
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${ref}
-          <a href="https://www.google.com/maps/@${coords[1]},${coords[0]},14z/data=!3m1!1e3" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#8A8880;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.04);">SATELLITE</a>
-        </div>
-      </div>`);
+      const mwe = num(p.capacityMW);
+      popup(coords, popupCard({
+        accent,
+        kind: 'NUCLEAR FACILITY',
+        chip: status ? { text: status, tone: statusTone } : undefined,
+        title: p.name || 'Nuclear facility',
+        subtitle: [p.city, p.country].filter(Boolean).join(', ') || undefined,
+        stats: [
+          { label: 'Reactors', value: p.reactors ? String(p.reactors) : '—' },
+          { label: 'Capacity', value: mwe > 0 ? mwe.toLocaleString('en') : '—', unit: mwe > 0 ? 'MWe' : undefined, hint: mwe > 0 ? 'electrical' : undefined },
+        ],
+        facts: [
+          { label: 'Owner / operator', value: p.owner ? String(p.owner) : '', wide: true },
+        ],
+        source: 'OSIRIS nuclear register',
+        coords,
+        actions: [{ label: 'Reference', href: p.sourceUrl }, satelliteView(coords[0], coords[1], 14)],
+      }));
     });
 
     // ── Maritime Ports & Naval Bases ──
@@ -1717,23 +1938,39 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const coords = (e.features![0].geometry as any).coordinates;
       const typeColor = p.type === 'naval' ? '#FF3D3D' : p.type === 'energy' ? '#FF9500' : '#00BCD4';
       const typeLabel = p.type === 'naval' ? 'NAVAL BASE' : p.type === 'energy' ? 'ENERGY PORT' : 'CONTAINER PORT';
-      
-      const congestionHtml = p.congestion ? `
-        <div style="margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1);">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
-            <div><span style="color:#5C5A54;font-size:9px;">CONGESTION</span><br/><span style="color:${p.congestion === 'SEVERE' ? '#FF1744' : p.congestion === 'CONGESTED' ? '#FF9500' : '#00E676'};font-weight:bold;font-size:10px;">${p.congestion}</span></div>
-            <div><span style="color:#5C5A54;font-size:9px;">EST. DWELL TIME</span><br/><span style="color:#E8E6E0;font-weight:bold;font-size:10px;">${p.dwell_time || 'Unknown'}</span></div>
-          </div>
-        </div>` : '';
-
-      popup(coords, `<div style="${pStyle}border:1px solid ${typeColor}40;">
-        <div style="color:${typeColor};font-weight:bold;font-size:11px;margin-bottom:4px;">${p.name}</div>
-        <div style="color:#999;font-size:9px;margin-bottom:6px;">${typeLabel} — ${p.country}</div>
-        ${p.volume ? `<div style="font-size:9px;color:#aaa;">Volume: <span style="color:${typeColor};font-weight:bold;">${p.volume}</span></div>` : ''}
-        ${p.fleet ? `<div style="font-size:9px;color:#aaa;">Fleet: <span style="color:${typeColor};font-weight:bold;">${p.fleet}</span></div>` : ''}
-        ${p.rank ? `<div style="font-size:9px;color:#aaa;">Global Rank: <span style="color:${typeColor};font-weight:bold;">#${p.rank}</span></div>` : ''}
-        ${congestionHtml}
-      </div>`);
+      // The route joins throughput and live counts into one string; newer
+      // replies also send them apart.
+      const rawThroughput = String(p.throughput ?? String(p.volume ?? '').split('|')[0]).trim();
+      const hasThroughput = rawThroughput !== '' && rawThroughput !== 'undefined' && rawThroughput !== 'null';
+      const throughput = hasThroughput ? splitFigure(rawThroughput) : null;
+      const ais = yes(p.ais);
+      const nearby = num(p.ships_nearby);
+      const waiting = num(p.ships_waiting);
+      const live = ais && Number.isFinite(nearby);
+      const congestion: Record<string, Tone> = { NORMAL: 'green', CONGESTED: 'orange', SEVERE: 'red' };
+      const stats: Stat[] = [];
+      if (p.rank) stats.push({ label: 'World rank', value: `#${p.rank}`, hint: 'by containers' });
+      if (throughput) stats.push({ label: 'Throughput', value: throughput.value, unit: throughput.unit.replace(/^TEU$/, 'TEU/yr'), hint: p.type === 'energy' ? 'barrels a day' : 'containers a year' });
+      else if (hasThroughput) stats.push({ label: 'Throughput', value: rawThroughput });
+      if (live) stats.push({ label: 'Ships near', value: String(nearby), hint: 'within 50 km' });
+      popup(coords, popupCard({
+        accent: typeColor,
+        kind: typeLabel,
+        chip: live && nearby > 0 && p.congestion ? { text: String(p.congestion), tone: congestion[String(p.congestion)] } : undefined,
+        title: p.name || 'Port',
+        subtitle: countryName(p.country) || undefined,
+        stats,
+        facts: [
+          { label: 'Fleet', value: p.fleet ? String(p.fleet) : '', wide: true },
+          { label: 'At anchor or waiting', value: live && Number.isFinite(waiting) ? `${waiting} of ${nearby} ships` : '' },
+        ],
+        note: p.type === 'naval'
+          ? 'Home port of the fleet named above, from public sources.'
+          : `${p.type === 'energy' ? 'bpd: barrels of oil a day through the port’s terminals.' : 'TEU: one twenty-foot container, the standard measure of a port’s size.'} ${live ? 'Ship counts come from live AIS positions; under half a knot counts as waiting.' : 'Live ship counts appear here while AIS positions are coming in.'}`,
+        source: live ? 'Port register · live AIS' : 'Port register',
+        coords,
+        actions: [satelliteView(coords[0], coords[1], 13)],
+      }));
     });
 
     // ── Maritime Chokepoints ──
@@ -1742,11 +1979,27 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (!p) return;
       const coords = (e.features![0].geometry as any).coordinates;
       const riskCol = p.risk === 'CRITICAL' ? '#FF1744' : p.risk === 'HIGH' ? '#FF9500' : p.risk === 'ELEVATED' ? '#FFD700' : '#00E676';
-      popup(coords, `<div style="${pStyle}border:1px solid ${riskCol}40;">
-        <div style="color:#FF9500;font-weight:bold;font-size:11px;margin-bottom:4px;">${p.name}</div>
-        <div style="font-size:9px;color:#aaa;">Traffic: <span style="color:#fff;">${p.traffic}</span></div>
-        <div style="font-size:9px;color:#aaa;">Risk: <span style="color:${riskCol};font-weight:bold;">${p.risk}</span></div>
-      </div>`);
+      const riskTone: Tone = p.risk === 'CRITICAL' ? 'red' : p.risk === 'HIGH' ? 'orange' : p.risk === 'ELEVATED' ? 'yellow' : 'green';
+      const shareText = String(p.share ?? String(p.traffic ?? '').split('|')[0]).trim();
+      const share = splitFigure(shareText);
+      const ais = yes(p.ais);
+      const nearby = num(p.ships_nearby);
+      popup(coords, popupCard({
+        accent: '#FF9500',
+        kind: 'MARITIME CHOKEPOINT',
+        chip: p.risk ? { text: `${p.risk} risk`, tone: riskTone } : undefined,
+        title: p.name || 'Chokepoint',
+        stats: [
+          ...(share ? [{ label: 'Traffic', value: share.value, unit: share.unit }] : []),
+          ...(ais && Number.isFinite(nearby) ? [{ label: 'Ships near', value: String(nearby), hint: 'within 100 km' }] : []),
+          { label: 'Risk', value: titleCase(p.risk || 'unknown'), tone: riskTone },
+        ],
+        facts: [{ label: 'Role', value: share ? '' : shareText, wide: true }],
+        note: `A narrow passage much of the world’s shipping has to use; a closure reroutes trade for weeks. The risk level is OSIRIS’s own rating${ais ? ', raised when live AIS shows ships bunching up' : ''}.`,
+        source: ais ? 'OSIRIS · live AIS' : 'OSIRIS',
+        coords,
+        actions: [satelliteView(coords[0], coords[1], 9)],
+      }));
     });
 
     // ── Live News (opens feed viewer) ──
@@ -1769,40 +2022,35 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const [p, ...rest] = reports;
       const c = (ALERT_KINDS[p.kind as AlertKind] ?? ALERT_KINDS.news).color;
       const label = (ALERT_KINDS[p.kind as AlertKind] ?? ALERT_KINDS.news).label;
-      const link = urlSafe(p.link);
-      const video = urlSafe(p.video);
-      const thumb = urlSafe(p.thumb);
+      const link = safeUrl(p.link);
+      const video = safeUrl(p.video);
+      const thumb = safeUrl(p.thumb);
       /* Footage plays in place where Telegram serves the file; a video it
          only shows in the app gets its preview and a way through to it. */
-      const media = video !== '#'
-        ? `<video src="${video}"${thumb !== '#' ? ` poster="${thumb}"` : ''} controls playsinline preload="none" style="display:block;width:100%;max-height:180px;margin-top:10px;border-radius:6px;background:#000;"></video>`
-        : thumb !== '#'
-          ? `<a href="${link}" target="_blank" rel="noopener noreferrer" style="display:block;position:relative;margin-top:10px;">
-              <img src="${thumb}" referrerpolicy="no-referrer" alt="" style="display:block;width:100%;max-height:180px;object-fit:cover;border-radius:6px;">
-              ${p.media_kind === 'video' ? `<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.75);color:#fff;font-size:9px;letter-spacing:0.1em;padding:4px 10px;border-radius:12px;">▶ WATCH ON TELEGRAM${p.duration ? ` · ${htmlEsc(p.duration)}` : ''}</span>` : ''}
+      const media = video
+        ? `<video src="${esc(video)}"${thumb ? ` poster="${esc(thumb)}"` : ''} controls playsinline preload="none"></video>`
+        : thumb
+          ? `<a href="${esc(link ?? thumb)}" target="_blank" rel="noopener noreferrer" style="display:block;position:relative;">
+              <img src="${esc(thumb)}" referrerpolicy="no-referrer" alt="">
+              ${p.media_kind === 'video' ? `<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.78);color:#fff;font-size:9px;letter-spacing:0.14em;padding:5px 11px;border-radius:2px;">▶ WATCH ON TELEGRAM${p.duration ? ` · ${esc(p.duration)}` : ''}</span>` : ''}
             </a>`
           : '';
-      const more = rest.slice(0, 4).map(r => {
-        const rc = (ALERT_KINDS[r.kind as AlertKind] ?? ALERT_KINDS.news).color;
-        return `<a href="${urlSafe(r.link)}" target="_blank" rel="noopener noreferrer" style="display:flex;gap:6px;align-items:baseline;color:#C9C5BC;text-decoration:none;font-size:10px;line-height:1.35;margin-top:5px;">
-          <span style="flex:none;width:6px;height:6px;border-radius:50%;background:${rc};transform:translateY(-1px);"></span>
-          <span>${htmlEsc(r.title)} <span style="color:#5C5A54;">· ${htmlEsc(r.source_name)} · ${htmlEsc(timeAgo(r.published))}</span></span>
-        </a>`;
-      }).join('');
-      return `
-      <div style="${pStyle}border:1px solid ${c}66;width:300px;max-width:100%;padding:14px;max-height:min(44vh,440px);overflow-y:auto;">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:9.5px;letter-spacing:0.12em;">
-          <span style="width:7px;height:7px;border-radius:50%;background:${c};box-shadow:0 0 8px ${c};"></span>
-          <span style="color:${c};font-weight:700;">${label}</span>
-          <span style="color:#8A8880;margin-left:auto;">${htmlEsc(timeAgo(p.published))}</span>
-        </div>
-        <div style="color:#F2EFE8;font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;line-height:1.35;">${htmlEsc(p.title)}</div>
-        <div style="margin-top:6px;font-size:9.5px;color:#8A8880;">${htmlEsc(p.source_name)}${p.lean ? ` · <span style="color:#9B978E;">${htmlEsc(p.lean)}</span>` : ''}</div>
-        <div style="margin-top:6px;font-size:9.5px;color:${c};" title="The place the post names, found in the place list built into OSIRIS. Town-level: a post names a place, not an exact spot.">📍 ${htmlEsc(p.place_label)}<span style="color:#5C5A54;"> · ${p.precision === 'region' ? 'region' : 'place'} named in the post · GeoNames</span></div>
-        ${media}
-        ${link !== '#' ? `<a href="${link}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:${c};border:1px solid ${c}66;background:${c}1a;">OPEN POST ↗</a>` : ''}
-        ${more ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06);"><div style="font-size:8.5px;letter-spacing:0.14em;color:#5C5A54;">ALSO HERE</div>${more}</div>` : ''}
-      </div>`;
+      return popupCard({
+        accent: c,
+        kind: label,
+        when: timeAgo(p.published),
+        title: p.title,
+        subtitle: [p.source_name, p.lean].filter(Boolean).join(' · ') || undefined,
+        facts: [
+          { label: p.precision === 'region' ? 'Region named in the post' : 'Place named in the post', value: p.place_label, wide: true },
+        ],
+        media,
+        list: { heading: 'Also here', items: rest.slice(0, 4).map(r => ({ text: r.title, href: r.link, meta: [r.source_name, timeAgo(r.published)].filter(Boolean).join(' · ') })) },
+        note: 'Placed at the town or region the post names, found in GeoNames; a post names a place, not an exact spot.',
+        source: p.source_name || 'Live alerts',
+        actions: [{ label: 'Open post', href: p.link }],
+        wide: true,
+      });
     };
 
     /* Several reports can name the same town; they stack, newest first. */
@@ -1990,7 +2238,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('earthquakes', activeLayers.earthquakes && data.earthquakes ? data.earthquakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, source: eq.source } })) : []);
+    setGeo('earthquakes', activeLayers.earthquakes && data.earthquakes ? data.earthquakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, source: eq.source, time: eq.time, url: eq.url, tsunami: eq.tsunami, felt: eq.felt, alert: eq.alert, type: eq.type } })) : []);
   }, [mapReady, data.earthquakes, activeLayers.earthquakes, setGeo]);
 
   /** Catalogue rows -> the packed form the 3D layer draws. */
@@ -2067,7 +2315,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     // url has to travel with the feature: /api/gdelt gives every event its own
     // GDACS report link, and dropping it here is what left the popup with
     // nothing to link to.
-    setGeo('gdelt', activeLayers.global_incidents && data.gdelt ? data.gdelt.map((e: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lng, e.lat] }, properties: { name: e.name, url: e.url, kind: e.type } })) : []);
+    setGeo('gdelt', activeLayers.global_incidents && data.gdelt ? data.gdelt.map((e: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lng, e.lat] }, properties: { name: e.name, url: e.url, kind: e.type, description: e.description, alert: e.alert, severity: e.severity, population: e.population, populationValue: e.populationValue, country: e.country, eventName: e.eventName, from: e.from, to: e.to, current: e.current, weeks: e.weeks } })) : []);
   }, [mapReady, data.gdelt, activeLayers.global_incidents, setGeo]);
 
   /* ── GDELT 2.0 Events ── */
@@ -2080,6 +2328,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       properties: {
         name: e.name, country: e.country, quad: e.quad, quad_label: e.quad_label,
         tone: e.tone, goldstein: e.goldstein, articles: e.articles, url: e.url, date: e.date,
+        event_code: e.event_code, root_code: e.root_code, sources: e.sources,
       },
     })) : []);
   }, [mapReady, data.gdelt_events, (activeLayers as any).gdelt_events, setGeo]);
@@ -2247,12 +2496,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('fires', activeLayers.fires && data.fires ? data.fires.map((f: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lng, f.lat] }, properties: { brightness: f.brightness } })) : []);
+    setGeo('fires', activeLayers.fires && data.fires ? data.fires.map((f: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [f.lng, f.lat] }, properties: { brightness: f.brightness, frp: f.frp, confidence: f.confidence, date: f.date, time: f.time, type: f.type, title: f.title, satellite: f.satellite, instrument: f.instrument, daynight: f.daynight } })) : []);
   }, [mapReady, data.fires, activeLayers.fires, setGeo]);
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('weather', activeLayers.weather && data.weather_events ? data.weather_events.map((w: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [w.lng, w.lat] }, properties: { title: w.title, type: w.type, icon: w.icon, severity: w.severity, source: w.source, id: w.id } })) : []);
+    setGeo('weather', activeLayers.weather && data.weather_events ? data.weather_events.map((w: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [w.lng, w.lat] }, properties: { title: w.title, type: w.type, icon: w.icon, severity: w.severity, source: w.source, id: w.id, date: w.date, expires: w.expires, area: w.area, provider: w.provider, levelText: w.levelText, urgency: w.urgency, certainty: w.certainty, issuer: w.issuer, impact: w.impact, population: w.population } })) : []);
   }, [mapReady, data.weather_events, activeLayers.weather, setGeo]);
 
   useEffect(() => {
@@ -2262,9 +2511,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank } })) : []);
-    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, traffic: c.traffic, risk: c.risk } })) : []);
-    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || s.mmsi?.toString(), type: s.type || 'cargo', speed: s.speed, heading: s.heading, destination: s.destination, flag: s.flag } })) : []);
+    // Live ship counts mean something only while AIS positions are arriving.
+    const ais = (data.maritime_ships?.length ?? 0) > 0;
+    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank, throughput: p.throughput, ships_nearby: p.ships_nearby, ships_waiting: p.ships_waiting, congestion: p.congestion, ais } })) : []);
+    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, traffic: c.traffic, risk: c.risk, share: c.share, ships_nearby: c.ships_nearby, ais } })) : []);
+    setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || s.mmsi?.toString(), mmsi: s.mmsi, timestamp: s.timestamp, type: s.type || 'cargo', speed: s.speed, heading: s.heading, destination: s.destination, flag: s.flag } })) : []);
   }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, activeLayers.maritime, setGeo]);
 
   useEffect(() => {
