@@ -10,7 +10,7 @@
  * `visual` slot. Animations are CSS and SVG, and stop under reduced motion.
  */
 
-import { esc } from './map-popup';
+import { depthClass, esc } from './map-popup';
 
 /* ── Earthquakes ───────────────────────────────────────────────────────── */
 
@@ -36,6 +36,13 @@ export const MMI_COLORS: [number, string][] = [
   [2, '#7F8A7C'], [3, '#9A9C78'], [4, '#B9AE74'], [5, '#CB9C55'], [6, '#CF7F40'],
   [7, '#C45F30'], [8, '#AA4428'], [9, '#8C2F20'], [10, '#701F17'],
 ];
+
+/** The highest whole-number MMI among ShakeMap contours (the ones the map labels); undefined if none. */
+export function topContour(geojson: unknown): number | undefined {
+  const features = (geojson as { features?: { properties?: { value?: unknown } }[] })?.features ?? [];
+  const whole = features.map(f => Number(f.properties?.value)).filter(v => Number.isFinite(v) && v >= 1 && v % 1 === 0);
+  return whole.length ? Math.min(10, Math.max(...whole)) : undefined;
+}
 
 export function mmiColor(mmi: number): string {
   let c = MMI_COLORS[0][1];
@@ -146,10 +153,51 @@ export function quakeVisual(o: { mag: number; magType?: string; depthKm: number;
       <path d="M${hx - 4} ${ground - 7} L${hx + 4} ${ground - 7} L${hx} ${ground - 1} Z" fill="#CB9C55"/>
       <line x1="${hx}" y1="${ground}" x2="${hx}" y2="${hy}" stroke="#8C7A66" stroke-width="1" stroke-dasharray="2 2"/>
       <circle cx="${hx}" cy="${hy}" r="3.5" fill="#E08A48"/>
-      ${depthText ? `<text x="${hx + 8}" y="${Math.min(90, hy + 4)}" fill="#C9B9A2" font-size="10">${esc(depthText)}</text>` : ''}
+      ${depthText ? `<text x="${hx + 8}" y="${Math.min(78, hy + 4)}" fill="#C9B9A2" font-size="10" stroke="#0B0907" stroke-width="3" paint-order="stroke">${esc(depthText)}<tspan x="${hx + 8}" dy="11" fill="#8C7A66" font-size="9">${esc(depthClass(o.depthKm))}</tspan></text>` : ''}
     </svg>
     ${o.beachball ? `<img class="osp-beachball" src="${esc(o.beachball)}" alt="Fault-plane solution">` : ''}
   </div>`;
+}
+
+/**
+ * How far to look for aftershocks: one and a half times the rupture length
+ * Wells & Coppersmith (1994) give for the magnitude, kept between 15 and 250 km.
+ */
+export function aftershockRadiusKm(mag: number): number {
+  const m = Number.isFinite(mag) ? mag : 4;
+  return Math.round(Math.min(250, Math.max(15, 1.5 * 10 ** (0.59 * m - 2.44))));
+}
+
+/**
+ * The sequence since the mainshock as a magnitude–time plot: one stem per
+ * aftershock, the mainshock at the left edge, faint lines at whole
+ * magnitudes, the largest aftershock named. Time runs left to right from the
+ * mainshock to now.
+ */
+export function sequenceChart(o: { mainMag: number; mainTime: number; events: { t: number; mag: number }[]; minMag: number; now?: number }): string {
+  const now = o.now ?? Date.now();
+  const W = 272, H = 64, top = 8, base = 56;
+  const span = Math.max(60_000, now - o.mainTime);
+  const hi = Math.max(o.minMag + 1, Math.ceil(Math.max(o.mainMag, ...o.events.map(e => e.mag))));
+  const x = (t: number) => 2 + ((t - o.mainTime) / span) * (W - 4);
+  const y = (m: number) => base - ((m - o.minMag) / (hi - o.minMag)) * (base - top);
+  const tone = (m: number) => (m >= o.mainMag - 1.5 ? '#CF7F40' : m >= 4 ? '#B9925C' : '#7E7262');
+  const grid: string[] = [];
+  // A line at each whole magnitude; with many, every other one is named.
+  const first = Math.ceil(o.minMag);
+  const every = hi - first > 3 ? 2 : 1;
+  for (let m = first; m <= hi; m++) {
+    const gy = y(m).toFixed(1);
+    grid.push(`<line x1="0" x2="${W}" y1="${gy}" y2="${gy}" stroke="#1E1A16"/>${(hi - m) % every === 0 ? `<text x="${W - 1}" y="${(y(m) - 2).toFixed(1)}" text-anchor="end" fill="#5E554A" font-size="8">M${m}</text>` : ''}`);
+  }
+  const stems = [...o.events].sort((a, b) => a.mag - b.mag).map(e => {
+    const ex = x(e.t).toFixed(1), ey = y(e.mag).toFixed(1);
+    return `<line x1="${ex}" x2="${ex}" y1="${base}" y2="${ey}" stroke="${tone(e.mag)}" stroke-opacity="0.55"/><circle cx="${ex}" cy="${ey}" r="${e.mag >= 4 ? 2 : 1.4}" fill="${tone(e.mag)}"/>`;
+  }).join('');
+  const big = o.events.reduce<{ t: number; mag: number } | null>((b, e) => (!b || e.mag > b.mag ? e : b), null);
+  const label = big ? `<text x="${Math.min(W - 34, x(big.t) + 5).toFixed(1)}" y="${(y(big.mag) + 3).toFixed(1)}" fill="#D9C8AE" font-size="9" stroke="#0B0907" stroke-width="3" paint-order="stroke">M${big.mag.toFixed(1)}</text>` : '';
+  const main = `<line x1="2" x2="2" y1="${base}" y2="${y(o.mainMag).toFixed(1)}" stroke="#E08A48" stroke-width="2"/><circle cx="2" cy="${y(o.mainMag).toFixed(1)}" r="3" fill="#E08A48"/>`;
+  return `<svg class="osp-seq-plot" viewBox="0 0 ${W} ${H}" width="100%" aria-hidden="true">${grid.join('')}<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#3A322A"/>${stems}${main}${label}</svg>`;
 }
 
 /* ── Weather ───────────────────────────────────────────────────────────── */
@@ -163,7 +211,7 @@ export function weatherScene(name: unknown): WeatherScene {
   const s = String(name ?? '').toLowerCase();
   if (/tornado|waterspout/.test(s)) return 'tornado';
   if (/hurricane|typhoon|tropical|cyclone/.test(s)) return 'cyclone';
-  if (/volcan|ash|ashfall/.test(s)) return 'volcano';
+  if (/volcan|\bash\b|ashfall/.test(s)) return 'volcano';
   if (/iceberg|sea ice|lake ice/.test(s)) return 'ice';
   if (/drought/.test(s)) return 'drought';
   if (/thunderstorm|severe storm|severe weather|lightning|hail|special weather/.test(s)) return 'storm';

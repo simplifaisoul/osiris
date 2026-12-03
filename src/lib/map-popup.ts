@@ -77,9 +77,13 @@ export interface PopupCard {
   media?: string;
   /** Trusted markup for the picture across the top of the card (lib/popup-visuals). */
   visual?: string;
+  /** A time window, drawn as a bar with now on it: a warning from issue to expiry. */
+  span?: { start: unknown; end: unknown; startLabel?: string };
   /** Provider name, shown in the footer. */
   source?: string;
-  /** [lng, lat], shown in the footer. */
+  /** The record's own short ID (a USGS event ID), shown in the footer. */
+  ref?: string;
+  /** [lng, lat], shown in the footer, and copied when clicked. */
   coords?: [number, number];
   actions?: Action[];
   /** Wider card, for the ones that carry media or long lists. */
@@ -87,6 +91,35 @@ export interface PopupCard {
 }
 
 const toneClass = (t?: Tone) => (t ? ` osp-t-${t}` : '');
+const toneAttr = (t?: Tone) => (t ? ` class="osp-t-${t}"` : '');
+
+/** Text longer than this, in a full-width row, shows three lines and a "more". */
+const LONG_TEXT = 150;
+
+/** "10:02" today, "1 Dec 10:02" on another day (UTC). */
+function clock(t: number, now: number): string {
+  const d = new Date(t);
+  const hm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()];
+  return new Date(now).toISOString().slice(0, 10) === d.toISOString().slice(0, 10) ? hm : `${d.getUTCDate()} ${month} ${hm}`;
+}
+
+/**
+ * A window of time as a bar: issued at the left, expiry at the right, the
+ * elapsed part filled and a tick at now. Says what is left, or that it has
+ * ended or not begun. Empty when either end is missing.
+ */
+export function spanBar(s: { start: unknown; end: unknown; startLabel?: string }, now = Date.now()): string {
+  const a = toTime(s.start);
+  const b = toTime(s.end);
+  if (a == null || b == null || b <= a) return '';
+  const pct = Math.max(0, Math.min(100, ((now - a) / (b - a)) * 100));
+  const state = now < a ? `starts ${relativeTime(a, now)}`
+    : now > b ? `ended ${relativeTime(b, now)}`
+    : `${formatDuration(now, b)} left`;
+  return `<div class="osp-span${now > b ? ' osp-span-over' : ''}"><div class="osp-span-bar"><i style="width:${pct.toFixed(1)}%"></i>${
+    now >= a && now <= b ? `<b style="left:${pct.toFixed(1)}%"></b>` : ''}</div><div class="osp-span-ends"><span>${esc(s.startLabel ?? 'From')} ${esc(clock(a, now))}</span><em>${esc(state)}</em><span>${esc(clock(b, now))} UTC</span></div></div>`;
+}
 
 /** 38.838° N, 56.580° E */
 export function formatCoords(lng: number, lat: number, digits = 3): string {
@@ -168,6 +201,17 @@ export function hostOf(url: unknown): string {
   }
 }
 
+/** A place name without a part said twice in a row: GDELT's "Luanda, Luanda, Angola" reads "Luanda, Angola". */
+export function placeName(s: unknown): string {
+  const parts = String(s ?? '').split(',').map(p => p.trim()).filter(Boolean);
+  return parts.filter((p, i) => i === 0 || p.toLowerCase() !== parts[i - 1].toLowerCase()).join(', ');
+}
+
+/** A USGS place: "0 km SSE of Honmachi, Japan" is at Honmachi, so it reads "Honmachi, Japan". */
+export function quakePlace(s: unknown): string {
+  return String(s ?? '').trim().replace(/^0 km [NSEW]{1,3} of /i, '');
+}
+
 /** A value worth a row: not empty and not a placeholder dash. */
 const present = (v: string) => v.trim() !== '' && v.trim() !== '—';
 
@@ -183,19 +227,33 @@ export function popupCard(c: PopupCard): string {
   parts.push(`<h3 class="osp-title">${esc(c.title)}</h3>`);
   if (c.subtitle) parts.push(`<p class="osp-sub">${esc(c.subtitle)}</p>`);
 
-  // One list of label and value rows: the headline figures first, then the
-  // details, then where it is and who reports it. A field with no data has no row.
-  const where = c.coords ? formatCoords(c.coords[0], c.coords[1]) : '';
+  // The headline figures side by side when two or three are short enough to
+  // read at a glance; any others lead the rows below.
+  const stats = (c.stats ?? []).filter(s => present(s.value));
+  const fits = (s: Stat) => s.value.length <= 8 && (s.unit ?? '').length <= 9;
+  const strip = stats.filter(fits).length >= 2 ? stats.filter(fits).slice(0, 3) : [];
+  if (strip.length) {
+    parts.push(`<dl class="osp-figs">${strip.map(s => `<div><dt>${esc(s.label)}</dt><dd><b${toneAttr(s.tone)}>${esc(s.value)}</b>${
+      s.unit ? `<small>${esc(s.unit)}</small>` : ''}</dd>${s.hint ? `<dd class="osp-hint">${esc(s.hint)}</dd>` : ''}</div>`).join('')}</dl>`);
+  }
+
+  const span = c.span ? spanBar(c.span) : '';
+  if (span) parts.push(span);
+
+  // Then label and value rows. A field with no data has no row; long text
+  // shows three lines and opens on "more".
   const rows: { label: string; value: string; hint?: string; tone?: Tone; key?: boolean; code?: boolean; wide?: boolean }[] = [
-    ...(c.stats ?? []).filter(s => present(s.value)).map(s => ({ label: s.label, value: s.unit ? `${s.value} ${s.unit}` : s.value, hint: s.hint, tone: s.tone, key: true })),
+    ...stats.filter(s => !strip.includes(s)).map(s => ({ label: s.label, value: s.unit ? `${s.value} ${s.unit}` : s.value, hint: s.hint, tone: s.tone, key: true })),
     ...(c.facts ?? []).filter(f => present(f.value)),
-    ...(where ? [{ label: 'Position', value: where }] : []),
-    ...(c.source ? [{ label: 'Source', value: c.source }] : []),
   ];
   if (rows.length) {
     parts.push(`<dl class="osp-rows">${rows.map(r => {
-      const cls = [r.key ? 'osp-key' : '', r.code ? 'osp-code' : '', r.tone ? `osp-t-${r.tone}` : ''].filter(Boolean).join(' ');
-      return `<div${r.wide ? ' class="osp-wide"' : ''}><dt>${esc(r.label)}</dt><dd${cls ? ` class="${cls}"` : ''}>${esc(r.value)}${r.hint ? ` <em>${esc(r.hint)}</em>` : ''}</dd></div>`;
+      const long = r.wide && r.value.length > LONG_TEXT;
+      const cls = [r.key ? 'osp-key' : '', r.code ? 'osp-code' : '', r.tone ? `osp-t-${r.tone}` : '', long ? 'osp-clamp' : ''].filter(Boolean).join(' ');
+      const body = long
+        ? `<span>${esc(r.value)}</span><button type="button" class="osp-more" data-osp-more>more</button>`
+        : `${esc(r.value)}${r.hint ? ` <em>${esc(r.hint)}</em>` : ''}`;
+      return `<div${r.wide ? ' class="osp-wide"' : ''}><dt>${esc(r.label)}</dt><dd${cls ? ` class="${cls}"` : ''}>${body}</dd></div>`;
     }).join('')}</dl>`);
   }
 
@@ -214,10 +272,22 @@ export function popupCard(c: PopupCard): string {
 
   if (c.note) parts.push(`<p class="osp-note">${esc(c.note)}</p>`);
 
+  // The dock, which stays in view while a long card scrolls: the links, then
+  // a status line with where it is (click to copy), the record's ID and who
+  // reports it.
   const actions = (c.actions ?? []).map(a => ({ ...a, href: safeUrl(a.href) })).filter(a => a.href);
-  if (actions.length) {
-    parts.push(`<footer class="osp-foot">${actions.map(a => `<a class="osp-link" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer">${esc(a.label)} ↗</a>`).join('')}</footer>`);
-  }
+  const links = actions.length
+    ? `<nav class="osp-foot">${actions.map(a => `<a class="osp-link" href="${esc(a.href)}" target="_blank" rel="noopener noreferrer">${esc(a.label)} ↗</a>`).join('')}</nav>`
+    : '';
+  const where = c.coords ? formatCoords(c.coords[0], c.coords[1]) : '';
+  const copy = where ? `${c.coords![1].toFixed(5)}, ${c.coords![0].toFixed(5)}` : '';
+  const meta = where || c.ref || c.source
+    ? `<div class="osp-meta">${
+      where ? `<button type="button" class="osp-copy" data-osp-copy="${esc(copy)}" title="Copy coordinates (${esc(copy)})">${esc(where)}</button>` : ''}${
+      c.ref ? `<span class="osp-ref">${esc(c.ref)}</span>` : ''}${
+      c.source ? `<span class="osp-src">${esc(c.source)}</span>` : ''}</div>`
+    : '';
+  if (links || meta) parts.push(`<footer class="osp-dock">${links}${meta}</footer>`);
 
   return `<article class="osp${c.wide ? ' osp-wide-card' : ''}${c.visual ? ' osp-has-visual' : ''}" style="--osp-accent:${esc(cssColor(c.accent))}">${parts.join('')}</article>`;
 }
@@ -376,8 +446,46 @@ export function swapCard(root: Element | null | undefined, html: string): boolea
     }
     newVis.replaceWith(oldVis);
   }
+  // Text the reader opened stays open.
+  const open = [...root.querySelectorAll('.osp-clamp')].map(el => el.classList.contains('osp-open'));
+  next.querySelectorAll('.osp-clamp').forEach((el, i) => { if (open[i]) setOpen(el, true); });
   const top = root.scrollTop;
   root.replaceWith(next);
   next.scrollTop = top;
   return true;
+}
+
+function setOpen(el: Element, open: boolean) {
+  el.classList.toggle('osp-open', open);
+  const btn = el.querySelector('[data-osp-more]');
+  if (btn) btn.textContent = open ? 'less' : 'more';
+}
+
+/**
+ * The cards' two controls, handled once for every card under `root` (the map
+ * container): "more" opens long text, and the position copies to the
+ * clipboard as "lat, lng". Returns a function that removes the handler.
+ */
+export function wireCards(root: HTMLElement): () => void {
+  const onClick = (e: MouseEvent) => {
+    const t = (e.target as Element | null)?.closest?.('.osp [data-osp-more], .osp [data-osp-copy]');
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (t.hasAttribute('data-osp-more')) {
+      const box = t.closest('.osp-clamp');
+      if (box) setOpen(box, !box.classList.contains('osp-open'));
+      return;
+    }
+    const text = t.getAttribute('data-osp-copy') ?? '';
+    const done = (ok: boolean) => {
+      t.classList.remove('osp-copied', 'osp-copy-failed');
+      t.classList.add(ok ? 'osp-copied' : 'osp-copy-failed');
+      setTimeout(() => t.classList.remove('osp-copied', 'osp-copy-failed'), 1400);
+    };
+    if (!navigator.clipboard?.writeText) { done(false); return; }
+    navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
+  };
+  root.addEventListener('click', onClick);
+  return () => root.removeEventListener('click', onClick);
 }

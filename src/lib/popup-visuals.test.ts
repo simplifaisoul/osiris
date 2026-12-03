@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   beachballMask, depthY, faultType, firstSentences, mmiColor, mmiRoman, mmiWord, nwsParameterRows, nwsSections,
-  quakeVisual, weatherScene, weatherVisual,
+  aftershockRadiusKm, quakeVisual, sequenceChart, topContour, weatherScene, weatherVisual,
 } from './popup-visuals';
+
+describe('ShakeMap scale', () => {
+  // The contour levels of USGS us6000uf91 (M5.6 southeast of Easter Island): its on-land maximum is
+  // "nan" and the feed's mmi is 0, but the map draws IV, V and VI, so the card's scale must reach VI.
+  const levels = (...v: (number | string)[]) => ({ features: v.map(value => ({ properties: { value } })) });
+  it('tops out at the strongest whole-number contour the map labels', () => {
+    expect(topContour(levels(3.5, 4, 4.5, 5, 5.5, 6, 6.5))).toBe(6);
+    expect(topContour(levels('2.0', '3.0', '3.5'))).toBe(3);
+  });
+  it('has no top without labelled contours', () => {
+    expect(topContour(levels(3.5, 4.5))).toBeUndefined();
+    expect(topContour({ features: [] })).toBeUndefined();
+    expect(topContour(null)).toBeUndefined();
+  });
+});
 
 describe('earthquake readings', () => {
   it('names intensities the way ShakeMap does', () => {
@@ -77,6 +92,9 @@ describe('weather scenes', () => {
     expect(weatherScene('Air Quality Alert')).toBe('fog');
     expect(weatherScene('Tropical Cyclone Fina Severe Storm')).toBe('cyclone');
     expect(weatherScene('Volcano Eruption')).toBe('volcano');
+    expect(weatherScene('Ash plume over Etna')).toBe('volcano');
+    expect(weatherScene('Ashfall Advisory')).toBe('volcano');
+    expect(weatherScene('Flash Flood Statement')).toBe('flood');
     expect(weatherScene('Iceberg B22K Sea and Lake Ice')).toBe('ice');
     expect(weatherScene('Drought')).toBe('drought');
     expect(weatherScene('Something else')).toBe('rain');
@@ -163,5 +181,28 @@ describe('captions', () => {
   it('shows none when asked for an empty one', () => {
     expect(weatherVisual('fire', undefined, { text: '' })).not.toContain('wx-caption');
     expect(weatherVisual('fire')).toContain('wx-caption');
+  });
+});
+
+describe('aftershocks', () => {
+  it('looks further for bigger quakes, within limits', () => {
+    expect(aftershockRadiusKm(7.4)).toBe(127);
+    expect(aftershockRadiusKm(4.3)).toBe(15);
+    expect(aftershockRadiusKm(9.5)).toBe(250);
+    expect(aftershockRadiusKm(6)).toBeGreaterThan(aftershockRadiusKm(5.5));
+  });
+
+  it('plots each aftershock by time and magnitude and names the largest', () => {
+    const t = Date.UTC(2026, 10, 30, 3, 7);
+    const svg = sequenceChart({
+      mainMag: 7.4, mainTime: t, minMag: 2.5, now: t + 48 * 3_600_000,
+      events: [{ t: t + 5 * 60_000, mag: 6 }, { t: t + 24 * 3_600_000, mag: 3.1 }, { t: t + 47 * 3_600_000, mag: 2.6 }],
+    });
+    expect(svg.match(/<circle/g)).toHaveLength(4); // three aftershocks and the mainshock
+    expect(svg).toContain('>M6.0</text>');
+    expect(svg).toContain('>M8</text>');
+    expect(svg).not.toContain('>M7</text>'); // with six lines, every other one is named
+    // The aftershock a day in sits halfway across.
+    expect(svg).toContain('x1="136.0"');
   });
 });

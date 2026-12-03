@@ -13,13 +13,14 @@
  */
 
 import { LngLatBounds, Marker, type Map as MlMap } from 'maplibre-gl';
-import { MMI_COLORS, SCENE_COLOR, firstSentences, nwsParameterRows, nwsSections, type WeatherScene } from './popup-visuals';
+import { MMI_COLORS, SCENE_COLOR, aftershockRadiusKm, firstSentences, nwsParameterRows, nwsSections, topContour, type WeatherScene } from './popup-visuals';
 
 export interface Fx { stop(): void }
 
 const SHAKEMAP_SRC = 'osp-fx-shakemap';
 const ALERT_SRC = 'osp-fx-alert';
-const FX_LAYERS = ['osp-fx-shakemap-line', 'osp-fx-shakemap-label', 'osp-fx-alert-glow', 'osp-fx-alert-fill', 'osp-fx-alert-line'];
+const SEQ_SRC = 'osp-fx-seq';
+const FX_LAYERS = ['osp-fx-seq', 'osp-fx-shakemap-line', 'osp-fx-shakemap-label', 'osp-fx-alert-glow', 'osp-fx-alert-fill', 'osp-fx-alert-line'];
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -27,7 +28,7 @@ const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia
 /** Takes every effect layer and source off the map; safe after a style change. */
 function clearFx(map: MlMap) {
   for (const id of FX_LAYERS) if (map.getLayer(id)) map.removeLayer(id);
-  for (const id of [SHAKEMAP_SRC, ALERT_SRC]) if (map.getSource(id)) map.removeSource(id);
+  for (const id of [SHAKEMAP_SRC, SEQ_SRC, ALERT_SRC]) if (map.getSource(id)) map.removeSource(id);
 }
 
 /** Rings leaving a point, as a DOM marker that never takes a click. */
@@ -71,29 +72,49 @@ function frame(map: MlMap, b: LngLatBounds, maxZoom: number) {
 
 /* ── Earthquakes ───────────────────────────────────────────────────────── */
 
+export interface QuakeSequence {
+  /** Search radius around the epicentre, km. */
+  radiusKm: number;
+  /** Smallest magnitude counted. */
+  minMag: number;
+  /** Every M≥minMag event inside the radius since the mainshock, oldest first. */
+  events: { t: number; mag: number; lng: number; lat: number }[];
+  /** USGS returned as many as it was asked for: there are more. */
+  capped: boolean;
+}
+
 export interface QuakeDetails {
-  /** ShakeMap's strongest shaking (MMI). */
+  /** ShakeMap's strongest shaking on land (MMI); absent for a quake whose shaking stays at sea. */
   maxMmi?: number;
+  /** The strongest whole-number contour drawn on the map: the top of the card's ShakeMap scale. */
+  shakemapTop?: number;
   /** Nodal plane 1 of the moment tensor or focal mechanism. */
   fault?: { strike: number; dip: number; rake: number };
   /** The ShakeMap contours are on the map. */
   shakemap: boolean;
+  /** The USGS event record is still being read. */
+  recordPending?: boolean;
   /** The event has a ShakeMap and its contours are still on their way. */
   shakemapPending?: boolean;
-  /** The event record could not be read; the card stays as it is. */
-  failed?: boolean;
   /** Review status of the solution: automatic or reviewed. */
   reviewed?: boolean;
+  /** The aftershocks so far, once counted. */
+  sequence?: QuakeSequence;
+  /** The aftershocks are still being counted. */
+  sequencePending?: boolean;
 }
+
+const SEQUENCE_MIN_MAG = 2.5;
+const SEQUENCE_LIMIT = 2000;
 
 export function startQuakeFx(
   map: MlMap,
-  o: { id: string; lng: number; lat: number; mag: number; detail?: string; fetchDetail?: boolean },
+  o: { id: string; lng: number; lat: number; mag: number; time?: number | null; detail?: string; fetchDetail?: boolean },
   onDetails: (d: QuakeDetails) => void,
 ): Fx {
   const abort = new AbortController();
   const timers: ReturnType<typeof setTimeout>[] = [];
-  let frameId = 0;
+  const frames = new Set<number>();
   let stopped = false;
   clearFx(map);
 
@@ -110,14 +131,48 @@ export function startQuakeFx(
     timers.push(setTimeout(() => canvas.classList.remove('osp-shake'), 900));
   }
 
+  /** Fades a layer's paint property up to `to`. */
+  const fadeIn = (layer: string, props: Parameters<MlMap['setPaintProperty']>[1][], to: number, ms = 900) => {
+    const start = performance.now();
+    const step = (now: number) => {
+      if (stopped || !map.getLayer(layer)) return;
+      // A frame can be stamped a little before the fade began.
+      const t = Math.max(0, Math.min(1, (now - start) / ms));
+      for (const p of props) map.setPaintProperty(layer, p, to * t);
+      if (t < 1) frames.add(requestAnimationFrame(step));
+    };
+    frames.add(requestAnimationFrame(step));
+  };
+
+  const wantRecord = o.fetchDetail !== false && !!o.id;
+  const wantSequence = wantRecord && Number.isFinite(o.time) && (o.time as number) > 0 && mag >= 3.5;
+  let state: QuakeDetails = { shakemap: false, recordPending: wantRecord, sequencePending: wantSequence };
+  const emit = (patch: Partial<QuakeDetails>) => {
+    state = { ...state, ...patch };
+    if (!stopped) onDetails(state);
+  };
+
+  // The camera frames the ShakeMap; with none, the aftershocks.
+  let framed = false;
+  let shakeBounds: LngLatBounds | null = null;
+  let seqBounds: LngLatBounds | null = null;
+  const tryFrame = () => {
+    if (framed || stopped) return;
+    if (shakeBounds) { framed = true; frame(map, shakeBounds, 8.5); return; }
+    if (!state.recordPending && !state.shakemapPending && seqBounds) { framed = true; frame(map, seqBounds, 9); }
+  };
+
+  // Under the earthquake dots, so the epicentre stays on top; the contours
+  // under the aftershocks.
+  const dots = () => (map.getLayer('eq-circles') ? 'eq-circles' : undefined);
+
   const detailUrl = /^https:\/\/earthquake\.usgs\.gov\//.test(o.detail ?? '')
     ? o.detail!
     : `https://earthquake.usgs.gov/earthquakes/feed/v1.0/detail/${encodeURIComponent(o.id)}.geojson`;
 
-  let delivered: QuakeDetails | null = null;
-  if (o.fetchDetail !== false && o.id) (async () => {
+  if (wantRecord) (async () => {
     const res = await fetch(detailUrl, { signal: abort.signal });
-    if (!res.ok) { if (!stopped) onDetails({ shakemap: false, failed: true }); return; }
+    if (!res.ok) { emit({ recordPending: false }); tryFrame(); return; }
     const ev = await res.json();
     const products = ev?.properties?.products ?? {};
     const shakemap = products.shakemap?.[0];
@@ -129,24 +184,20 @@ export function startQuakeFx(
     const maxMmi = Number(shakemap?.properties?.maxmmi);
     if (stopped) return;
     const drawable = !!contUrl && /^https:\/\/earthquake\.usgs\.gov\//.test(contUrl);
-    const details: QuakeDetails = {
+    emit({
+      recordPending: false,
       maxMmi: Number.isFinite(maxMmi) && maxMmi > 0 ? maxMmi : undefined,
       fault,
-      shakemap: false,
       shakemapPending: drawable,
       reviewed: ev?.properties?.status === 'reviewed',
-    };
-    delivered = details;
-    onDetails(details);
-    if (!drawable) return;
+    });
+    if (!drawable) { tryFrame(); return; }
 
     const cont = await fetch(contUrl!, { signal: abort.signal }).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (stopped) return;
-    if (!cont?.features?.length) { onDetails({ ...details, shakemapPending: false }); return; }
-    clearFx(map);
+    if (!cont?.features?.length) { emit({ shakemapPending: false }); tryFrame(); return; }
     map.addSource(SHAKEMAP_SRC, { type: 'geojson', data: cont });
-    // Under the earthquake dots, so the epicentre stays on top.
-    const below = map.getLayer('eq-circles') ? 'eq-circles' : undefined;
+    const below = map.getLayer('osp-fx-seq') ? 'osp-fx-seq' : dots();
     const whole = ['==', ['%', ['to-number', ['get', 'value']], 1], 0];
     map.addLayer({
       id: 'osp-fx-shakemap-line', type: 'line', source: SHAKEMAP_SRC,
@@ -171,22 +222,60 @@ export function startQuakeFx(
       },
     }, below);
     // Fade the contours in as the camera frames them.
-    const start = performance.now();
-    const fade = (now: number) => {
-      if (stopped || !map.getLayer('osp-fx-shakemap-line')) return;
-      const t = Math.min(1, (now - start) / 900);
-      map.setPaintProperty('osp-fx-shakemap-line', 'line-opacity', 0.9 * t);
-      map.setPaintProperty('osp-fx-shakemap-label', 'text-opacity', t);
-      if (t < 1) frameId = requestAnimationFrame(fade);
-    };
-    frameId = requestAnimationFrame(fade);
-    const b = boundsOf(cont);
-    if (b) frame(map, b, 8.5);
-    onDetails({ ...details, shakemap: true, shakemapPending: false });
+    fadeIn('osp-fx-shakemap-line', ['line-opacity'], 0.9);
+    fadeIn('osp-fx-shakemap-label', ['text-opacity'], 1);
+    shakeBounds = boundsOf(cont);
+    emit({ shakemap: true, shakemapPending: false, shakemapTop: topContour(cont) });
+    tryFrame();
   })().catch(() => {
     // Offline, a broken record or a map error: the card keeps what it has and
     // drops its loading line. Aborted: nothing to do.
-    if (!stopped) onDetails(delivered ? { ...delivered, shakemapPending: false } : { shakemap: false, failed: true });
+    if (!stopped) emit({ recordPending: false, shakemapPending: false });
+  });
+
+  // The aftershocks: every M2.5+ event USGS has inside the radius since the mainshock.
+  if (wantSequence) (async () => {
+    const radiusKm = aftershockRadiusKm(mag);
+    const q = new URLSearchParams({
+      format: 'geojson', starttime: new Date(o.time as number).toISOString(),
+      latitude: o.lat.toFixed(4), longitude: o.lng.toFixed(4), maxradiuskm: String(radiusKm),
+      minmagnitude: String(SEQUENCE_MIN_MAG), orderby: 'time-asc', limit: String(SEQUENCE_LIMIT),
+    });
+    const res = await fetch(`https://earthquake.usgs.gov/fdsnws/event/1/query?${q}`, { signal: abort.signal });
+    // 204 is the FDSN answer for "no events".
+    const j = res.status === 204 ? { features: [] } : res.ok ? await res.json() : null;
+    if (stopped) return;
+    if (!Array.isArray(j?.features)) { emit({ sequencePending: false }); return; }
+    type Row = { id?: string; properties?: { mag?: number; time?: number }; geometry?: { coordinates?: number[] } };
+    const events = (j.features as Row[])
+      .map(f => ({ id: f.id, t: Number(f.properties?.time), mag: Number(f.properties?.mag), lng: Number(f.geometry?.coordinates?.[0]), lat: Number(f.geometry?.coordinates?.[1]) }))
+      // Not the mainshock itself, under its own ID or another network's.
+      .filter(e => e.id !== o.id && [e.t, e.mag, e.lng, e.lat].every(Number.isFinite) && !(Math.abs(e.t - (o.time as number)) < 5000 && Math.abs(e.mag - mag) < 0.4))
+      .map(({ t, mag: m, lng, lat }) => ({ t, mag: m, lng, lat }));
+    const sequence: QuakeSequence = { radiusKm, minMag: SEQUENCE_MIN_MAG, events, capped: j.features.length >= SEQUENCE_LIMIT };
+    if (events.length) {
+      map.addSource(SEQ_SRC, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: events.map(e => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [e.lng, e.lat] }, properties: { mag: e.mag } })) },
+      });
+      map.addLayer({
+        id: 'osp-fx-seq', type: 'circle', source: SEQ_SRC,
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'mag'], 2.5, 2, 5, 4.5, 7, 8] as any,
+          'circle-color': ['step', ['get', 'mag'], '#9A8C78', 4, '#CB9C55', 5.5, '#CF7F40'] as any,
+          'circle-opacity': 0,
+          'circle-stroke-color': '#0B0907',
+          'circle-stroke-width': 0.8,
+          'circle-stroke-opacity': 0,
+        },
+      }, dots());
+      fadeIn('osp-fx-seq', ['circle-opacity', 'circle-stroke-opacity'], 0.85, 700);
+      if (events.length >= 3) seqBounds = boundsOf({ type: 'MultiPoint', coordinates: [[o.lng, o.lat], ...events.map(e => [e.lng, e.lat])] });
+    }
+    emit({ sequence, sequencePending: false });
+    tryFrame();
+  })().catch(() => {
+    if (!stopped) emit({ sequencePending: false });
   });
 
   return {
@@ -194,7 +283,7 @@ export function startQuakeFx(
       stopped = true;
       abort.abort();
       timers.forEach(clearTimeout);
-      cancelAnimationFrame(frameId);
+      frames.forEach(cancelAnimationFrame);
       marker.remove();
       map.getCanvasContainer().classList.remove('osp-shake');
       try { clearFx(map); } catch { /* map already gone */ }
@@ -252,7 +341,7 @@ export function startAlertFx(
     const details: AlertDetails = {
       sections: nwsSections(props.description),
       params: nwsParameterRows(props.parameters),
-      instruction: firstSentences(props.instruction),
+      instruction: firstSentences(props.instruction, 700),
       area: false,
       areaPending: !!area,
     };

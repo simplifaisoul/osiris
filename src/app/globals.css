@@ -343,7 +343,7 @@ html:has(.docs-root) body {
   --osp-dim: #7C7870;
   box-sizing: border-box;
   width: min(300px, calc(100vw - 32px));
-  max-height: min(56vh, 520px);
+  max-height: min(70vh, 600px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -388,8 +388,55 @@ html:has(.docs-root) body {
 .osp-rows dd.osp-code { word-break: break-all; }
 .osp-rows .osp-wide { display: block; }
 .osp-rows .osp-wide dd { margin-top: 2px; text-align: left; }
-.osp-media { margin-top: 9px; }
+/* The headline figures, side by side under hairlines. */
+.osp-figs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 10px 0 0; border-top: 1px solid var(--osp-line); border-bottom: 1px solid var(--osp-line); }
+.osp-figs > div { min-width: 0; padding: 7px 8px 8px 10px; border-left: 1px solid var(--osp-line); }
+.osp-figs > div:first-child { padding-left: 0; border-left: 0; }
+.osp-figs dt { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--osp-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.osp-figs dd { margin: 4px 0 0; line-height: 1.15; color: #F5F0E0; }
+.osp-figs dd b { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.osp-figs dd small { margin-left: 4px; font-size: 10px; color: #9B978E; }
+.osp-figs dd.osp-hint { margin-top: 3px; font-size: 10px; color: var(--osp-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A time window: issued at the left, expiry at the right, a tick at now. */
+.osp-span { margin-top: 10px; padding: 9px 0 8px; border-top: 1px solid var(--osp-line); border-bottom: 1px solid var(--osp-line); }
+.osp-figs + .osp-span { margin-top: 0; border-top: 0; }
+.osp-span-bar { position: relative; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); }
+.osp-span-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--osp-accent); opacity: 0.75; }
+.osp-span-bar b { position: absolute; top: -3px; width: 2px; height: 9px; margin-left: -1px; background: #F2EFE8; box-shadow: 0 0 0 2px #000; }
+.osp-span-ends { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 10px; color: var(--osp-dim); white-space: nowrap; }
+.osp-span-ends em { font-style: normal; font-weight: 600; color: #F2EFE8; }
+.osp-span-over .osp-span-bar i { opacity: 0.3; }
+.osp-span-over .osp-span-ends em { color: var(--osp-dim); }
+.osp-figs + .osp-rows, .osp-span + .osp-rows { margin-top: 0; border-top: 0; }
+/* Long text: three lines, then "more". */
+.osp-clamp > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.osp-clamp.osp-open > span { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.osp-more { display: block; margin: 2px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 10px; color: var(--gold-primary); cursor: pointer; }
+.osp-more:hover { color: var(--gold-light); text-decoration: underline; text-underline-offset: 3px; }
+.osp-more:focus-visible, .osp-copy:focus-visible { outline: 1px solid var(--gold-light); outline-offset: 2px; }
+.osp-media { margin-top: 10px; }
+.osp-media > :first-child { margin-top: 0; }
 .osp-media img, .osp-media video { display: block; width: 100%; max-height: 180px; object-fit: cover; background: #000; }
+/* The dock: links, then the status line (position to copy, record ID, source).
+   It stays in view while a long card scrolls; it sits in the card's bottom
+   padding, hence the negative inset. */
+.osp-dock { position: sticky; bottom: -12px; z-index: 1; margin: 10px -14px -12px; border-top: 1px solid var(--osp-line); background: #070707; }
+.osp-dock .osp-foot { margin: 0; padding: 7px 14px 0; }
+.osp-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 14px 7px; font-size: 10px; color: var(--osp-dim); }
+.osp-foot + .osp-meta { padding-top: 5px; }
+.osp-src { margin-left: auto; text-align: right; }
+.osp-ref { color: #8F8A80; }
+.osp-copy { padding: 0; border: 0; background: none; font: inherit; color: #B9B4A8; white-space: nowrap; cursor: copy; }
+.osp-copy::after { content: ''; display: inline-block; width: 6px; height: 7px; margin-left: 6px; border: 1px solid currentColor; border-radius: 1px; box-shadow: 2px -2px 0 -1px #070707, 2px -2px 0 0 currentColor; vertical-align: -1px; opacity: 0.5; }
+.osp-copy:hover { color: var(--gold-light); }
+.osp-copy:hover::after { opacity: 1; }
+.osp-copy.osp-copied { color: #3DD68C; }
+.osp-copy.osp-copy-failed { color: #FF9F43; }
+.osp-copy.osp-copied::after, .osp-copy.osp-copy-failed::after { content: 'copied'; width: auto; height: auto; border: 0; box-shadow: none; vertical-align: baseline; opacity: 1; }
+.osp-copy.osp-copy-failed::after { content: 'copy blocked'; }
+/* Cards rise in as they open. */
+.maplibregl-popup:has(.osp) .maplibregl-popup-content { animation: osp-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes osp-in { from { opacity: 0; transform: translateY(6px); } }
 .osp-list { margin-top: 9px; }
 .osp-list h4 { margin: 0; font-size: 10px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--osp-dim); }
 .osp-list a, .osp-list > div { display: block; padding: 5px 0; border-bottom: 1px solid var(--osp-line); color: #DCD7CC; text-decoration: none; }
@@ -416,9 +463,19 @@ html:has(.docs-root) body {
 .osp-quake svg { display: block; }
 .osp-quake text { font-family: var(--font-hud); }
 .osp-beachball { position: absolute; right: 14px; top: 50%; width: 58px; height: 58px; transform: translateY(-50%); }
-.osp-legend { display: flex; align-items: center; gap: 2px; margin-top: 9px; font-size: 10px; color: var(--osp-dim); }
-.osp-legend span { flex: 1; padding: 2px 0; text-align: center; color: #0B0907; font-weight: 600; }
-.osp-legend em { flex: none; margin-right: 6px; font-style: normal; }
+.osp-legend { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.osp-legend em, .osp-seq h4 { display: block; margin: 0 0 5px; font-size: 9px; font-weight: 400; font-style: normal; letter-spacing: 0.08em; text-transform: uppercase; color: var(--osp-dim); }
+.osp-legend em { flex: none; margin: 0; }
+.osp-ramp { display: flex; flex: 1; gap: 1px; }
+.osp-ramp span { flex: 1; padding-top: 4px; border-top: 3px solid var(--c); text-align: center; font-size: 9px; color: var(--osp-dim); }
+.osp-ramp span.osp-max { font-weight: 600; color: #F2EFE8; }
+/* Aftershocks: magnitude over time since the mainshock. */
+.osp-seq { margin-top: 10px; }
+.osp-seq h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.osp-seq h4 em { font-style: normal; font-size: 10px; letter-spacing: 0; text-transform: none; color: #B9B4A8; }
+.osp-seq-plot { display: block; width: 100%; height: auto; }
+.osp-seq-plot text { font-family: var(--font-hud); }
+.osp-seq-axis { display: flex; justify-content: space-between; margin-top: 3px; font-size: 9px; color: var(--osp-dim); }
 
 .osp-wx { --wx-top: #0C1117; --wx-bottom: #141B24; --wx-ink: rgba(190, 205, 222, 0.42); background: linear-gradient(180deg, var(--wx-top), var(--wx-bottom)); }
 .osp-wx > i, .osp-wx > svg { position: absolute; display: block; pointer-events: none; }
@@ -516,6 +573,7 @@ html:has(.docs-root) body {
 }
 @media (prefers-reduced-motion: reduce) {
   .osp-visual *, .osp-ripple i { animation: none !important; }
+  .maplibregl-popup:has(.osp) .maplibregl-popup-content { animation: none !important; }
   .osp-visual .osp-anim, .wx-flash, .wx-bolt { display: none; }
   .osp-ripple i:first-child { opacity: 0.6; transform: scale(0.5); }
 }
