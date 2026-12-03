@@ -32,7 +32,7 @@
     "satellite.js": "^7.0.0",
     "sharp": "^0.35.5",
     "three": "^0.187.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
