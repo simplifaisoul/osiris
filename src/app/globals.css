@@ -335,6 +335,249 @@ html:has(.docs-root) body {
 .map-focus-active .maplibregl-canvas-container { filter: brightness(0.3); transition: filter 0.3s ease; }
 .map-focus-active .maplibregl-popup { z-index: 10 !important; }
 
+/* ── Map click cards (src/lib/map-popup.ts) ──
+   Read like the rest of the HUD: the app's mono, true black, plain rows of
+   label and value, gold links. The layer's colour marks only the header dot. */
+.osp {
+  --osp-line: rgba(255, 255, 255, 0.07);
+  --osp-dim: #7C7870;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 32px));
+  max-height: min(70vh, 600px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  padding: 11px 14px 12px;
+  background: rgba(0, 0, 0, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7);
+  color: #E8E6E0;
+  font-family: var(--font-hud);
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.osp.osp-wide-card { width: min(340px, calc(100vw - 32px)); }
+.osp-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 18px;
+  margin-bottom: 7px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+.osp-kind { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: #9B978E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.osp-kind i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--osp-accent); }
+.osp-chip { margin-left: auto; font-weight: 600; white-space: nowrap; color: #B9B4A8; }
+.osp-when { margin-left: auto; white-space: nowrap; text-transform: none; letter-spacing: 0; color: var(--osp-dim); }
+.osp-chip + .osp-when { margin-left: 0; }
+.osp-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.35; color: #F2EFE8; overflow-wrap: anywhere; }
+.osp-sub { margin: 2px 0 0; color: #8A8880; overflow-wrap: anywhere; }
+.osp-rows { margin: 9px 0 0; border-top: 1px solid var(--osp-line); }
+.osp-rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 5px 0; border-bottom: 1px solid var(--osp-line); }
+.osp-rows dt { flex: none; color: var(--osp-dim); }
+.osp-rows dd { min-width: 0; margin: 0; text-align: right; color: #E8E6E0; overflow-wrap: anywhere; }
+.osp-rows dd.osp-key { font-weight: 600; color: #F5F0E0; }
+.osp-rows dd em { font-style: normal; font-weight: 400; color: var(--osp-dim); }
+.osp-rows dd.osp-code { word-break: break-all; }
+.osp-rows .osp-wide { display: block; }
+.osp-rows .osp-wide dd { margin-top: 2px; text-align: left; }
+/* The headline figures, side by side under hairlines. */
+.osp-figs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 10px 0 0; border-top: 1px solid var(--osp-line); border-bottom: 1px solid var(--osp-line); }
+.osp-figs > div { min-width: 0; padding: 7px 8px 8px 10px; border-left: 1px solid var(--osp-line); }
+.osp-figs > div:first-child { padding-left: 0; border-left: 0; }
+.osp-figs dt { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--osp-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.osp-figs dd { margin: 4px 0 0; line-height: 1.15; color: #F5F0E0; }
+.osp-figs dd b { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.osp-figs dd small { margin-left: 4px; font-size: 10px; color: #9B978E; }
+.osp-figs dd.osp-hint { margin-top: 3px; font-size: 10px; color: var(--osp-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A time window: issued at the left, expiry at the right, a tick at now. */
+.osp-span { margin-top: 10px; padding: 9px 0 8px; border-top: 1px solid var(--osp-line); border-bottom: 1px solid var(--osp-line); }
+.osp-figs + .osp-span { margin-top: 0; border-top: 0; }
+.osp-span-bar { position: relative; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); }
+.osp-span-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--osp-accent); opacity: 0.75; }
+.osp-span-bar b { position: absolute; top: -3px; width: 2px; height: 9px; margin-left: -1px; background: #F2EFE8; box-shadow: 0 0 0 2px #000; }
+.osp-span-ends { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 10px; color: var(--osp-dim); white-space: nowrap; }
+.osp-span-ends em { font-style: normal; font-weight: 600; color: #F2EFE8; }
+.osp-span-over .osp-span-bar i { opacity: 0.3; }
+.osp-span-over .osp-span-ends em { color: var(--osp-dim); }
+.osp-figs + .osp-rows, .osp-span + .osp-rows { margin-top: 0; border-top: 0; }
+/* Long text: three lines, then "more". */
+.osp-clamp > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.osp-clamp.osp-open > span { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.osp-more { display: block; margin: 2px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 10px; color: var(--gold-primary); cursor: pointer; }
+.osp-more:hover { color: var(--gold-light); text-decoration: underline; text-underline-offset: 3px; }
+.osp-more:focus-visible, .osp-copy:focus-visible { outline: 1px solid var(--gold-light); outline-offset: 2px; }
+.osp-media { margin-top: 10px; }
+.osp-media > :first-child { margin-top: 0; }
+.osp-media img, .osp-media video { display: block; width: 100%; max-height: 180px; object-fit: cover; background: #000; }
+/* The dock: links, then the status line (position to copy, record ID, source).
+   It stays in view while a long card scrolls; it sits in the card's bottom
+   padding, hence the negative inset. */
+.osp-dock { position: sticky; bottom: -12px; z-index: 1; margin: 10px -14px -12px; border-top: 1px solid var(--osp-line); background: #070707; }
+.osp-dock .osp-foot { margin: 0; padding: 7px 14px 0; }
+.osp-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 6px 14px 7px; font-size: 10px; color: var(--osp-dim); }
+.osp-foot + .osp-meta { padding-top: 5px; }
+.osp-src { margin-left: auto; text-align: right; }
+.osp-ref { color: #8F8A80; }
+.osp-copy { padding: 0; border: 0; background: none; font: inherit; color: #B9B4A8; white-space: nowrap; cursor: copy; }
+.osp-copy::after { content: ''; display: inline-block; width: 6px; height: 7px; margin-left: 6px; border: 1px solid currentColor; border-radius: 1px; box-shadow: 2px -2px 0 -1px #070707, 2px -2px 0 0 currentColor; vertical-align: -1px; opacity: 0.5; }
+.osp-copy:hover { color: var(--gold-light); }
+.osp-copy:hover::after { opacity: 1; }
+.osp-copy.osp-copied { color: #3DD68C; }
+.osp-copy.osp-copy-failed { color: #FF9F43; }
+.osp-copy.osp-copied::after, .osp-copy.osp-copy-failed::after { content: 'copied'; width: auto; height: auto; border: 0; box-shadow: none; vertical-align: baseline; opacity: 1; }
+.osp-copy.osp-copy-failed::after { content: 'copy blocked'; }
+/* Cards rise in as they open. */
+.maplibregl-popup:has(.osp) .maplibregl-popup-content { animation: osp-in 0.18s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@keyframes osp-in { from { opacity: 0; transform: translateY(6px); } }
+.osp-list { margin-top: 9px; }
+.osp-list h4 { margin: 0; font-size: 10px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--osp-dim); }
+.osp-list a, .osp-list > div { display: block; padding: 5px 0; border-bottom: 1px solid var(--osp-line); color: #DCD7CC; text-decoration: none; }
+.osp-list a:hover { color: var(--gold-light); }
+.osp-list em { display: block; font-style: normal; font-size: 10px; color: var(--osp-dim); }
+.osp-note { margin: 8px 0 0; font-size: 10px; color: var(--osp-dim); }
+.osp-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
+.osp-link { color: var(--gold-primary); text-decoration: none; white-space: nowrap; }
+.osp-link:hover { color: var(--gold-light); text-decoration: underline; text-underline-offset: 3px; }
+.osp-link:focus-visible { outline: 1px solid var(--gold-light); outline-offset: 2px; }
+.osp-t-red { color: #FF5A4F !important; }
+.osp-t-orange { color: #FF9F43 !important; }
+.osp-t-yellow { color: #F2C744 !important; }
+.osp-t-green { color: #3DD68C !important; }
+.osp-t-blue { color: #63B3FF !important; }
+.osp-t-gold { color: var(--gold-primary) !important; }
+.osp-t-muted { color: var(--osp-dim) !important; }
+
+/* ── Card pictures (src/lib/popup-visuals.ts) ──
+   Muted earth and sky tones; the layer's neon dot colour never appears here. */
+.osp-visual { position: relative; height: 96px; margin: -11px -14px 10px; overflow: hidden; border-bottom: 1px solid var(--osp-line); }
+.maplibregl-popup-content:has(.osp-has-visual) .maplibregl-popup-close-button { color: #D8D3C8 !important; text-shadow: 0 1px 3px #000; z-index: 2; }
+.osp-quake { background: #0B0907; }
+.osp-quake svg { display: block; }
+.osp-quake text { font-family: var(--font-hud); }
+.osp-beachball { position: absolute; right: 14px; top: 50%; width: 58px; height: 58px; transform: translateY(-50%); }
+.osp-legend { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.osp-legend em, .osp-seq h4 { display: block; margin: 0 0 5px; font-size: 9px; font-weight: 400; font-style: normal; letter-spacing: 0.08em; text-transform: uppercase; color: var(--osp-dim); }
+.osp-legend em { flex: none; margin: 0; }
+.osp-ramp { display: flex; flex: 1; gap: 1px; }
+.osp-ramp span { flex: 1; padding-top: 4px; border-top: 3px solid var(--c); text-align: center; font-size: 9px; color: var(--osp-dim); }
+.osp-ramp span.osp-max { font-weight: 600; color: #F2EFE8; }
+/* Aftershocks: magnitude over time since the mainshock. */
+.osp-seq { margin-top: 10px; }
+.osp-seq h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.osp-seq h4 em { font-style: normal; font-size: 10px; letter-spacing: 0; text-transform: none; color: #B9B4A8; }
+.osp-seq-plot { display: block; width: 100%; height: auto; }
+.osp-seq-plot text { font-family: var(--font-hud); }
+.osp-seq-axis { display: flex; justify-content: space-between; margin-top: 3px; font-size: 9px; color: var(--osp-dim); }
+
+.osp-wx { --wx-top: #0C1117; --wx-bottom: #141B24; --wx-ink: rgba(190, 205, 222, 0.42); background: linear-gradient(180deg, var(--wx-top), var(--wx-bottom)); }
+.osp-wx > i, .osp-wx > svg { position: absolute; display: block; pointer-events: none; }
+.osp-wx .wx-field { inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wx-loop.wx-down { animation: wx-down 0.7s linear infinite; }
+.wx-loop.wx-up { animation: wx-up 5s linear infinite; }
+.wx-loop.wx-right { animation: wx-right 2.6s linear infinite; }
+.wx-rain line { stroke: var(--wx-ink); stroke-width: 1; stroke-linecap: round; }
+.wx-rain.wx-light { opacity: 0.55; }
+.wx-snow circle { fill: rgba(232, 240, 248, 0.85); }
+.wx-snow .wx-loop { animation-duration: 6s; }
+.wx-snow.wx-near .wx-loop { animation-duration: 3.6s; }
+.wx-snow.wx-near circle { fill: #F2F6FA; }
+.wx-streaks line { stroke: var(--wx-ink); stroke-width: 1.1; stroke-linecap: round; }
+.wx-streaks.wx-near .wx-loop { animation-duration: 1.5s; }
+.wx-streaks.wx-dust line { stroke: rgba(170, 150, 120, 0.4); }
+.wx-embers circle { fill: #E0823A; }
+.wx-floes polygon { fill: rgba(196, 214, 228, 0.34); stroke: rgba(232, 240, 247, 0.45); stroke-width: 0.8; }
+.wx-floes .wx-loop { animation-duration: 24s; }
+.wx-cloud { inset: -30px -20px auto; height: 70px; background: radial-gradient(60% 70% at 25% 30%, #2A3340, transparent 70%), radial-gradient(55% 60% at 70% 20%, #232B36, transparent 70%); filter: blur(4px); animation: wx-drift 14s ease-in-out infinite alternate; }
+.wx-flash { inset: 0; background: rgba(225, 233, 245, 0.55); opacity: 0; animation: wx-flash 4.2s linear infinite; }
+.wx-bolt { left: 62%; top: 6px; width: 22px; height: 56px; fill: #EEF3FA; opacity: 0; animation: wx-flash 4.2s linear infinite; }
+.wx-funnel { left: calc(50% - 30px); top: -2px; width: 60px; height: 96px; transform-origin: 50% 0; animation: wx-sway 2.4s ease-in-out infinite alternate; }
+.wx-funnel ellipse { fill: none; stroke: rgba(200, 190, 215, 0.55); stroke-width: 2.2; stroke-dasharray: 10 6; animation: wx-swirl 0.9s linear infinite; }
+.wx-sea { left: 0; bottom: 0; width: 200%; height: 100%; animation: wx-sea 7s linear infinite; }
+.wx-sea .w1 { fill: rgba(58, 104, 122, 0.55); stroke: rgba(160, 205, 220, 0.5); stroke-width: 1.2; }
+.wx-sea .w2 { fill: rgba(40, 80, 98, 0.85); animation: wx-sea-back 5s linear infinite; }
+.wx-drift { left: 0; right: 0; bottom: 0; height: 14px; background: linear-gradient(180deg, transparent, rgba(225, 235, 245, 0.28)); }
+.wx-drift.wx-cold { height: 30px; background: linear-gradient(180deg, transparent, rgba(150, 180, 200, 0.22)); }
+.wx-sun { right: -30px; top: -40px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(230, 160, 90, 0.55), rgba(200, 110, 50, 0.12) 45%, transparent 70%); animation: wx-pulse 3.6s ease-in-out infinite alternate; }
+.wx-shimmer { inset: 40% 0 0; background: repeating-linear-gradient(180deg, rgba(220, 140, 80, 0.10) 0 3px, transparent 3px 9px); filter: blur(1.5px); animation: wx-rise 2.2s linear infinite; }
+.wx-glow { left: 0; right: 0; bottom: -40px; height: 90px; background: radial-gradient(70% 80% at 50% 100%, rgba(200, 90, 40, 0.55), transparent 70%); animation: wx-pulse 1.8s ease-in-out infinite alternate; }
+.wx-haze { left: -40%; width: 180%; height: 40px; border-radius: 50%; background: radial-gradient(closest-side, rgba(190, 196, 202, 0.18), transparent); filter: blur(6px); animation: wx-haze 11s ease-in-out infinite alternate; }
+.wx-haze.h1 { top: 8px; }
+.wx-haze.h2 { top: 34px; animation-duration: 15s; animation-direction: alternate-reverse; }
+.wx-haze.h3 { top: 58px; animation-duration: 9s; }
+.wx-spiral { left: calc(50% - 46px); top: 2px; width: 92px; height: 92px; }
+.wx-spiral g { transform-origin: 0 0; animation: wx-spin 5s linear infinite; }
+.wx-spiral path { fill: none; stroke: rgba(180, 205, 225, 0.6); stroke-width: 5; stroke-linecap: round; }
+.wx-spiral circle { fill: #0C1117; stroke: rgba(180, 205, 225, 0.6); stroke-width: 1.5; }
+.wx-cracks { left: 0; bottom: 0; width: 100%; height: 30px; }
+.wx-cracks path { fill: none; stroke: #4A3826; stroke-width: 1.4; }
+.wx-plume { left: calc(50% - 40px); top: -10px; width: 80px; height: 70px; border-radius: 50%; background: radial-gradient(closest-side, rgba(120, 110, 100, 0.55), transparent); filter: blur(3px); animation: wx-plume 5s ease-out infinite; }
+.wx-plume.p2 { animation-delay: 2.5s; }
+.wx-cone { left: 0; bottom: 0; width: 100%; height: 40px; }
+.wx-cone path { fill: #2A1D16; stroke: #4A3022; stroke-width: 1; }
+.wx-glow.wx-vent { left: 36%; right: 36%; bottom: 14px; height: 46px; background: radial-gradient(closest-side, rgba(210, 100, 45, 0.6), transparent); }
+.wx-caption { position: absolute; left: 14px; bottom: 9px; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(232, 236, 240, 0.78); text-shadow: 0 1px 2px #000; }
+.wx-figure { position: absolute; right: 14px; bottom: 8px; text-align: right; font-size: 10px; color: rgba(232, 236, 240, 0.78); text-shadow: 0 1px 2px #000; }
+.wx-figure b { display: block; font-size: 20px; line-height: 1.1; font-weight: 700; color: #F2F4F6; }
+.wx-storm { --wx-top: #0A0E14; --wx-bottom: #121A24; }
+.wx-tornado { --wx-top: #0E0D12; --wx-bottom: #1A1720; }
+.wx-flood { --wx-top: #0B1217; --wx-bottom: #0E1D24; }
+.wx-winter { --wx-top: #0E141B; --wx-bottom: #1A2430; }
+.wx-wind { --wx-top: #0F1114; --wx-bottom: #181C21; --wx-ink: rgba(205, 198, 178, 0.45); }
+.wx-marine { --wx-top: #0A1116; --wx-bottom: #0F1C24; }
+.wx-heat { --wx-top: #140B07; --wx-bottom: #24120A; }
+.wx-fire { --wx-top: #120906; --wx-bottom: #221008; }
+.wx-fog { --wx-top: #111316; --wx-bottom: #1A1D21; }
+.wx-cyclone { --wx-top: #0A1016; --wx-bottom: #121C26; }
+.wx-drought { --wx-top: #160F08; --wx-bottom: #2A1D10; }
+.wx-volcano { --wx-top: #100B09; --wx-bottom: #1E120D; }
+.wx-ice { --wx-top: #0B131A; --wx-bottom: #132230; }
+@keyframes wx-down { to { transform: translateY(96px); } }
+@keyframes wx-up { to { transform: translateY(-96px); } }
+@keyframes wx-right { to { transform: translateX(300px); } }
+@keyframes wx-drift { to { transform: translateX(24px); } }
+@keyframes wx-flash { 0%, 88%, 92%, 100% { opacity: 0; } 89% { opacity: 1; } 90% { opacity: 0.2; } 91% { opacity: 0.85; } }
+@keyframes wx-sway { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+@keyframes wx-swirl { to { stroke-dashoffset: -32; } }
+@keyframes wx-sea { to { transform: translateX(-50%); } }
+@keyframes wx-sea-back { from { transform: translateX(-120px); } to { transform: translateX(40px); } }
+@keyframes wx-pulse { from { opacity: 0.65; } to { opacity: 1; } }
+@keyframes wx-rise { to { background-position: 0 -18px; } }
+@keyframes wx-haze { to { transform: translateX(14%); } }
+@keyframes wx-spin { to { transform: rotate(-360deg); } }
+@keyframes wx-plume { from { transform: translateY(40px) scale(0.5); opacity: 0.9; } to { transform: translateY(-30px) scale(1.4); opacity: 0; } }
+
+/* ── On the map (src/lib/map-click-fx.ts) ── */
+.osp-ripple { position: relative; width: var(--osp-ripple-size); height: var(--osp-ripple-size); pointer-events: none !important; }
+.osp-ripple i { position: absolute; inset: 0; border: 1.5px solid var(--osp-ripple-color); border-radius: 50%; opacity: 0; animation: osp-ripple 2.6s cubic-bezier(0.2, 0.6, 0.35, 1) infinite; }
+.osp-ripple i:nth-child(2) { animation-delay: 0.87s; }
+.osp-ripple i:nth-child(3) { animation-delay: 1.73s; }
+.osp-ripple-wx i { border-width: 1px; border-style: dashed; animation-duration: 3.4s; }
+@keyframes osp-ripple { 0% { transform: scale(0.06); opacity: 0.95; } 100% { transform: scale(1); opacity: 0; } }
+.osp-shake { animation: osp-shake 0.8s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+@keyframes osp-shake {
+  10% { transform: translate(calc(var(--osp-shake) * -1), calc(var(--osp-shake) * 0.4)); }
+  20% { transform: translate(var(--osp-shake), calc(var(--osp-shake) * -0.6)); }
+  30% { transform: translate(calc(var(--osp-shake) * -0.9), calc(var(--osp-shake) * 0.5)); }
+  45% { transform: translate(calc(var(--osp-shake) * 0.7), calc(var(--osp-shake) * -0.3)); }
+  60% { transform: translate(calc(var(--osp-shake) * -0.45), calc(var(--osp-shake) * 0.2)); }
+  75% { transform: translate(calc(var(--osp-shake) * 0.25), 0); }
+  100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .osp-visual *, .osp-ripple i { animation: none !important; }
+  .maplibregl-popup:has(.osp) .maplibregl-popup-content { animation: none !important; }
+  .osp-visual .osp-anim, .wx-flash, .wx-bolt { display: none; }
+  .osp-ripple i:first-child { opacity: 0.6; transform: scale(0.5); }
+}
+
 /* ── Layer Toggle Switch ── */
 .layer-toggle {
   position: relative; width: 28px; height: 14px; border-radius: 7px;
@@ -456,6 +699,10 @@ html:has(.docs-root) body {
   /* Adjust map popups for touch */
   .maplibregl-popup { max-width: 260px !important; font-size: 10px !important; }
   .maplibregl-popup-content { max-width: 260px !important; padding: 8px !important; }
+  /* The click cards carry their own padding and size to the screen. */
+  .maplibregl-popup:has(.osp) { max-width: calc(100vw - 20px) !important; }
+  .maplibregl-popup-content:has(.osp) { max-width: none !important; padding: 0 !important; }
+  .osp, .osp.osp-wide-card { width: min(320px, calc(100vw - 20px)); max-height: 52vh; }
   .maplibregl-popup-close-button { font-size: 18px !important; padding: 4px 8px !important; }
 
   /* Glass panel mobile tweaks */

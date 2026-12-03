@@ -79,6 +79,26 @@ export function parseYouTubeUrl(url: string): YouTubeTarget | null {
 }
 
 /**
+ * The channel live page behind a `/embed/live_stream?channel=UC…` player.
+ *
+ * That player is meant to follow a channel's broadcast, but for some 24/7 news
+ * channels (Sky News, WION, CBC, SABC, teleSUR in December 2026) it shows "This
+ * video is unavailable" while the stream itself embeds fine. Looking the stream
+ * up through the channel page (see /api/cctv/resolve) avoids that.
+ */
+export function liveStreamChannelPage(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!isYouTubeUrl(url) || u.pathname !== '/embed/live_stream') return null;
+  const channel = u.searchParams.get('channel');
+  return channel && /^UC[A-Za-z0-9_-]{22}$/.test(channel) ? `https://www.youtube.com/channel/${channel}/live` : null;
+}
+
+/**
  * Pulls a video id out of a page. Covers the YouTube IFrame API bootstrap that
  * operator pages use, a plain embed URL, and the canonical link / player JSON
  * that a channel's own live page carries.

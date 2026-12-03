@@ -26,6 +26,15 @@ type WeatherEvent = {
   area?: string;
   source: string;
   provider: 'NASA EONET' | 'NOAA/NWS' | 'GDACS';
+  /** The provider's own words, for the map card. NWS: severity, urgency,
+      certainty and the issuing office. GDACS: alert level, impact and the
+      people in reach. */
+  levelText?: string;
+  urgency?: string;
+  certainty?: string;
+  issuer?: string;
+  impact?: string;
+  population?: string;
 };
 
 type EonetEvent = {
@@ -75,6 +84,9 @@ type NwsFeature = {
     sent?: string;
     expires?: string;
     areaDesc?: string;
+    urgency?: string;
+    certainty?: string;
+    senderName?: string;
   };
 };
 
@@ -138,6 +150,9 @@ function parseGdacsRss(xml: string): WeatherEvent[] {
       area: country || undefined,
       source: link || 'https://www.gdacs.org/',
       provider: 'GDACS',
+      levelText: alertLevel || undefined,
+      impact: getGdacsTag(itemXml, 'gdacs:severity') || undefined,
+      population: getGdacsTag(itemXml, 'gdacs:population') || undefined,
     });
   }
 
@@ -272,6 +287,10 @@ async function collectEvents(): Promise<WeatherEvent[]> {
             area: props.areaDesc,
             source: props['@id'] || 'https://api.weather.gov/alerts/active',
             provider: 'NOAA/NWS',
+            levelText: props.severity,
+            urgency: props.urgency,
+            certainty: props.certainty,
+            issuer: props.senderName,
           });
         }
       } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isYouTubeUrl, parseYouTubeUrl, extractYouTubeId, youtubeEmbedUrl } from './youtube';
+import { isYouTubeUrl, parseYouTubeUrl, extractYouTubeId, youtubeEmbedUrl, liveStreamChannelPage } from './youtube';
 
 describe('isYouTubeUrl', () => {
   it('accepts the hosts a stream can arrive on', () => {
@@ -93,5 +93,23 @@ describe('youtubeEmbedUrl', () => {
     expect(url.searchParams.get('autoplay')).toBe('1');
     // Inline on iOS rather than hijacking the screen with the native player.
     expect(url.searchParams.get('playsinline')).toBe('1');
+  });
+});
+
+describe('liveStreamChannelPage', () => {
+  it('turns a live_stream player into the channel live page', () => {
+    expect(liveStreamChannelPage('https://www.youtube.com/embed/live_stream?channel=UCoMdktPbSTixAyNGwb-UYkQ&autoplay=1&mute=1'))
+      .toBe('https://www.youtube.com/channel/UCoMdktPbSTixAyNGwb-UYkQ/live');
+    expect(liveStreamChannelPage('https://www.youtube-nocookie.com/embed/live_stream?channel=UC_gUM8rL-Lrg6O3adPW9K1g'))
+      .toBe('https://www.youtube.com/channel/UC_gUM8rL-Lrg6O3adPW9K1g/live');
+  });
+
+  it('leaves video players, other hosts and malformed channels alone', () => {
+    expect(liveStreamChannelPage('https://www.youtube.com/embed/W9iEXSEAeHo?autoplay=1')).toBeNull();
+    expect(liveStreamChannelPage('https://www.youtube.com/channel/UCoMdktPbSTixAyNGwb-UYkQ/live')).toBeNull();
+    expect(liveStreamChannelPage('https://evil.example/embed/live_stream?channel=UCoMdktPbSTixAyNGwb-UYkQ')).toBeNull();
+    expect(liveStreamChannelPage('https://www.youtube.com/embed/live_stream?channel=UC../../x')).toBeNull();
+    expect(liveStreamChannelPage('https://www.youtube.com/embed/live_stream')).toBeNull();
+    expect(liveStreamChannelPage('not a url')).toBeNull();
   });
 });

@@ -94,6 +94,9 @@ function parseCSV(csv: string): any[] {
   const dateIdx = header.indexOf('acq_date');
   const timeIdx = header.indexOf('acq_time');
   const frpIdx = header.indexOf('frp');
+  const satIdx = header.indexOf('satellite');
+  const instIdx = header.indexOf('instrument');
+  const dnIdx = header.map(h => h.trim()).indexOf('daynight');
 
   const fires: any[] = [];
   // Sample the data if there are too many rows to avoid browser lag. Limit to ~2000 points globally.
@@ -114,7 +117,11 @@ function parseCSV(csv: string): any[] {
       date: cols[dateIdx] || '',
       time: cols[timeIdx] || '',
       frp: parseFloat(cols[frpIdx]) || 0,
-      type: 'fire'
+      type: 'fire',
+      // Which pass saw it, for the map card: satellite, instrument, day or night.
+      satellite: satIdx >= 0 ? (cols[satIdx] || '').trim() : '',
+      instrument: instIdx >= 0 ? (cols[instIdx] || '').trim() : '',
+      daynight: dnIdx >= 0 ? (cols[dnIdx] || '').trim() : '',
     });
   }
 

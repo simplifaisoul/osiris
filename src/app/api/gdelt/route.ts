@@ -72,6 +72,15 @@ export async function GET() {
       else if (eventType === 'WF') type = 'wildfire';
       else if (eventType === 'DR') type = 'drought';
 
+      // GDACS's own assessment, for the map card: the alert level, its impact
+      // measure (magnitude, burnt area, drought extent…), the people it puts
+      // in reach and the dates it covers.
+      const tag = (name: string): string => {
+        const m = item.match(new RegExp(`<gdacs:${name}(?:\\s[^>]*)?>([^<]*)</gdacs:${name}>`, 'i'));
+        return m ? decodeEntities(m[1]).trim() : '';
+      };
+      const populationValue = Number(item.match(/<gdacs:population[^>]*\svalue="([\d.]+)"/i)?.[1] ?? NaN);
+
       allEvents.push({
         id: `gdacs-${eventId++}`,
         lat,
@@ -80,6 +89,17 @@ export async function GET() {
         url: link,
         html: `<a href="${link}" target="_blank">${title}</a><br/><i>${desc}</i>`,
         type,
+        description: desc,
+        alert: tag('alertlevel'),
+        severity: tag('severity'),
+        population: tag('population'),
+        populationValue: Number.isFinite(populationValue) ? populationValue : null,
+        country: tag('country'),
+        eventName: tag('eventname'),
+        from: tag('fromdate'),
+        to: tag('todate'),
+        current: tag('iscurrent').toLowerCase() === 'true',
+        weeks: Number(tag('durationinweek')) || 0,
       });
     }
 
