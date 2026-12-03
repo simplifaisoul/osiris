@@ -65,6 +65,8 @@ import { useLidar, lidarStore, completeDraw as lidarCompleteDraw, cancelDraw as 
 import { boxAround, boxProblem, cutoutPath, describeBox, openCutoutTab, type LngLatBox } from '@/lib/cutout';
 import { describeFlight, lidarFlightAt } from '@/lib/lidar/usgs';
 import type { TerrainBridge } from '@/lib/oi/assist/tools';
+import { isYouTubeUrl, youtubeEmbedUrl } from '@/lib/youtube';
+import { useLiveVideoId } from '@/lib/use-live-video';
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -722,6 +724,9 @@ export default function Dashboard() {
   const [liveFeedUrl, setLiveFeedUrl] = useState<string | null>(null);
   const [liveFeedName, setLiveFeedName] = useState('');
   const [liveFeedEmbedAllowed, setLiveFeedEmbedAllowed] = useState(true);
+  // A channel's live_stream player is swapped for its current stream, which some channels only play that way.
+  const liveFeedVideo = useLiveVideoId(liveFeedUrl);
+  const liveFeedSrc = liveFeedVideo ? youtubeEmbedUrl(liveFeedVideo) : liveFeedVideo === undefined ? null : liveFeedUrl;
 
   /* Splash: it lifts once the map has drawn its first frame. It never lifts
      before the intro has played (about 2.2 s), and never later than 7 s, so a
@@ -2176,7 +2181,7 @@ export default function Dashboard() {
                     rel="noopener noreferrer"
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[var(--border-primary)] hover:bg-[var(--gold-primary)] hover:text-black text-white transition-colors text-[10px] font-mono"
                   >
-                    <span>Open in YouTube</span>
+                    <span>{isYouTubeUrl(liveFeedUrl) ? 'Open in YouTube' : 'Open site'}</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                   <button onClick={() => setLiveFeedUrl(null)} className="text-white/70 hover:text-white transition-colors p-1">
@@ -2188,12 +2193,12 @@ export default function Dashboard() {
               {/* Body — iframe or external card */}
               {liveFeedEmbedAllowed ? (
                 <div className="w-full aspect-video relative bg-black">
-                  <iframe
-                    src={liveFeedUrl}
+                  {liveFeedSrc && <iframe
+                    src={liveFeedSrc}
                     className="w-full h-full absolute inset-0"
                     allow="autoplay; encrypted-media"
                     allowFullScreen
-                  />
+                  />}
                 </div>
               ) : (
                 <div className="w-full aspect-video flex items-center justify-center bg-black/95">

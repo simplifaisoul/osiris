@@ -863,14 +863,31 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-radius': ['interpolate',['linear'],['zoom'], 1,8, 5,14, 10,22],
         'circle-color': '#EC407A', 'circle-opacity': 0.08, 'circle-blur': 1,
       }});
-      map.addLayer({ id: 'news-dots', type: 'circle', source: 'live-news', paint: {
-        'circle-radius': ['interpolate',['linear'],['zoom'], 1,4, 5,6, 10,10],
-        'circle-color': '#EC407A', 'circle-opacity': 0.8,
-        'circle-stroke-width': 1.5, 'circle-stroke-color': '#EC407A', 'circle-stroke-opacity': 0.4,
-      }});
+      // A television: two aerials, a rose cabinet with a dark screen, two feet.
+      // Drawn at twice the size and added at pixelRatio 2 so it stays sharp.
+      if (!map.hasImage('news-tv')) {
+        const s = 48, c = document.createElement('canvas');
+        c.width = s; c.height = s;
+        const ctx = c.getContext('2d')!;
+        const rounded = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+        const shape = (color: string, grow: number) => {
+          ctx.strokeStyle = color; ctx.lineWidth = 3 + grow * 2; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(24, 13); ctx.lineTo(15, 4); ctx.moveTo(24, 13); ctx.lineTo(33, 4);
+          ctx.moveTo(14, 40); ctx.lineTo(12, 44); ctx.moveTo(34, 40); ctx.lineTo(36, 44); ctx.stroke();
+          ctx.fillStyle = color; rounded(5 - grow, 13 - grow, 38 + grow * 2, 27 + grow * 2, 5 + grow); ctx.fill();
+        };
+        shape('#000', 1.5);
+        shape('#EC407A', 0);
+        ctx.fillStyle = '#1a0a10'; rounded(10, 18, 28, 17, 3); ctx.fill();
+        map.addImage('news-tv', { width: s, height: s, data: new Uint8Array(ctx.getImageData(0, 0, s, s).data) }, { pixelRatio: 2 });
+      }
+      map.addLayer({ id: 'news-dots', type: 'symbol', source: 'live-news', layout: {
+        'icon-image': 'news-tv', 'icon-size': ['interpolate',['linear'],['zoom'], 1,0.6, 5,0.8, 10,1],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      }, paint: { 'icon-opacity': 0.9 }});
       map.addLayer({ id: 'news-label', type: 'symbol', source: 'live-news', minzoom: 4, layout: {
         'text-field': ['get','name'], 'text-size': 9, 'text-font': ['Noto Sans Regular'],
-        'text-offset': [0, 1.8], 'text-max-width': 12, 'text-allow-overlap': false,
+        'text-offset': [0, 2], 'text-max-width': 12, 'text-allow-overlap': false,
       }, paint: { 'text-color': '#EC407A', 'text-halo-color': '#000', 'text-halo-width': 1, 'text-opacity': 0.8 }});
 
       // Live Alert pins — a report at the place it names, coloured by what it describes

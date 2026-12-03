@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { useLiveVideoId } from '@/lib/use-live-video';
 import { layoutTile, tileHeight, tilesOverlap, type TileGeometry } from '@/lib/map-tile-layout';
 import type { Map as MlMap } from 'maplibre-gl';
 
@@ -154,6 +155,9 @@ function Tile({ feed, onOpen, onFail }: {
 }) {
   const fail = useCallback(() => onFail(feed.id), [onFail, feed.id]);
   const { ref, handshake } = useYouTubeError(feed.id, fail);
+  // Play the channel's current stream by id: some channels refuse the live_stream player.
+  const video = useLiveVideoId(feed.embed);
+  const src = video ? embedUrl(`https://www.youtube.com/embed/${video}`, true) : video === undefined ? null : feed.embed;
 
   return (
     <div className="news-tile block w-full text-left" style={{ width: GEOM.width }}>
@@ -161,9 +165,9 @@ function Tile({ feed, onOpen, onFail }: {
         className="relative overflow-hidden bg-black"
         style={{ height: GEOM.imageHeight, border: `1px solid ${news(45)}`, boxShadow: `0 0 14px ${news(18)}` }}
       >
-        <iframe
+        {src && <iframe
           ref={ref}
-          src={feed.embed}
+          src={src}
           title={feed.name}
           className="h-full w-full"
           style={{ border: 0 }}
@@ -171,7 +175,7 @@ function Tile({ feed, onOpen, onFail }: {
           referrerPolicy="strict-origin-when-cross-origin"
           onLoad={handshake}
           onError={fail}
-        />
+        />}
         {/* The player owns its own pointer events, so opening the full viewer
             needs its own target rather than a wrapping button. */}
         <button
