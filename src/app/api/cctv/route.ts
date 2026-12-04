@@ -104,6 +104,8 @@ import { fetchDenmarkCameras } from './denmark';
 import { fetchNorwayCameras } from './norway';
 import { fetchBudapestCameras } from './budapest';
 import { fetchBosniaCameras } from './bosnia';
+import { fetchDurhamCameras } from './durham';
+import { fetchAlertCaliforniaCameras } from './alertcalifornia';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -561,6 +563,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'norway': fetchNorwayCameras,
   'budapest': fetchBudapestCameras,
   'bosnia': fetchBosniaCameras,
+  /* Durham Region's intersection cameras (Ontario); ALERTCalifornia's wildfire
+     cameras on California's lookouts and ridgetops. */
+  'durham': fetchDurhamCameras,
+  'alertcalifornia': fetchAlertCaliforniaCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -1035,6 +1041,9 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > -41.2 && lat < -38.4 && lng > 174.6 && lng < 177.0) regions.push('horizons');
   // South Africa (SANRAL)
   if (lat > -35 && lat < -22 && lng > 16.3 && lng < 33) regions.push('south-africa');
+  // Durham Region (Ontario) and ALERTCalifornia's wildfire cameras
+  if (lat > 43.75 && lat < 44.55 && lng > -79.25 && lng < -78.55) regions.push('durham');
+  if (lat > 32.4 && lat < 42.1 && lng > -124.6 && lng < -114.0) regions.push('alertcalifornia');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
