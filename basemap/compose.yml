@@ -1,0 +1,39 @@
+# Standalone dev compose for the Martin vector tile server behind /api/basemap.
+#
+# Martin serves the Protomaps world map (PMTiles), the label fonts and the icon
+# sheet that the app's /api/basemap route relays to the globe. The app needs it
+# via BASEMAP_URL / BASEMAP_TILESET; without it /api/basemap answers 503 and
+# there is no fallback basemap.
+#
+# basemap/data/ is produced by `npm run basemap:setup` (tools/setup-basemap.mjs).
+# It is gigabytes of tiles, fonts and generated config, so it is gitignored and
+# mounted read-only here rather than baked into any image.
+#
+# The server is published on loopback port 3001 only. Next dev already uses
+# 3000, and the tile server is meant to stay private to this machine, so binding
+# to 127.0.0.1 keeps it off the LAN even though the port is mapped.
+#
+# The Martin image has no shell, so the healthcheck runs Martin's own
+# `martin health` subcommand instead of curl or wget.
+#
+# This file is for local development only. The production docker-compose.yml in
+# the repo root is deliberately left alone.
+
+name: osiris-basemap
+
+services:
+  martin:
+    image: ghcr.io/maplibre/martin:2.0.0
+    container_name: osiris-martin
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./data:/data:ro
+    command: ["--config", "/data/martin.yaml"]
+    healthcheck:
+      test: ["CMD", "martin", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

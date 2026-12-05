@@ -175,3 +175,80 @@ public traffic-authority feeds · Crypto (BTC) → `blockstream.info` · Crypto
 (ETH) → `eth.blockscout.com` ([Blockscout](https://github.com/blockscout/blockscout)
 open-source explorer) · OFAC SDN sanctions → [OpenSanctions](https://www.opensanctions.org)
 mirror (CC-BY 4.0) · Telegram OSINT → public `t.me/s/<channel>` web preview.
+
+---
+
+## 4. Basemap tile server (local development)
+
+The map draws its basemap from a tile server you run yourself. `/api/basemap`
+proxies a [Martin](https://martin.maplibre.org) server that serves a Protomaps
+world map (`.pmtiles`), the label fonts and an icon sheet. Until `BASEMAP_URL`
+and `BASEMAP_TILESET` are set, it answers `503`, and there is no fallback map,
+so the globe has no streets, labels or borders.
+
+For local development, three scripts cover the whole setup:
+
+```bash
+npm run basemap:setup    # build the data, fonts and icon sheet; write basemap/data/martin.yaml
+npm run basemap:up       # run Martin on http://127.0.0.1:3001
+npm run basemap:down     # stop Martin
+```
+
+Setup needs Docker and about 3.8 GB of free disk. The first time, it finds the
+newest Protomaps daily build; after that it reuses the world map already in
+`basemap/data/` unless asked for another. It uses the `pmtiles` CLI, run in Docker, to extract the planet to
+zoom 10. It skips any step whose output already exists, so running it again is
+cheap. When it finishes, it prints two lines to paste into `.env`:
+
+```bash
+BASEMAP_URL=http://localhost:3001
+BASEMAP_TILESET=protomaps-YYYYMMDD-z10
+```
+
+Restart `npm run dev` after editing `.env`.
+
+Three flags change what setup builds. Pass them after `--`:
+
+```bash
+npm run basemap:setup -- --maxzoom=12       # extract deeper for more detail
+npm run basemap:setup -- --build=20261125   # use a specific build
+npm run basemap:setup -- --refresh          # fetch the newest build even if one is already here
+```
+
+Past the deepest extracted zoom, the map enlarges the last tiles, so streets look
+soft when zoomed far in. The zoom is part of the tileset name
+(`protomaps-YYYYMMDD-z12`), so a deeper extract is a new file and needs the new
+`BASEMAP_TILESET` in `.env`. Each extra zoom level roughly doubles the size on disk;
+the full planet at zoom 15 is about 140 GB.
+
+Requirements: Docker. The Martin 2.0 image needs an x86-64-v3 (AVX2) CPU; on an
+older CPU, switch the image in `basemap/compose.yml` to its `-legacycpu` tag.
+
+### Refreshing the world map
+
+Run setup again with a newer build, then point `.env` at the new tileset. The
+tileset name is part of every tile URL, so the new name gives the browser new
+URLs and long-lived tile caching stays correct.
+
+```bash
+npm run basemap:setup -- --refresh
+# set BASEMAP_TILESET to the name setup prints, e.g. protomaps-20261201-z10, then:
+npm run basemap:down && npm run basemap:up
+```
+
+Restart `npm run dev` as well. Once the new tileset works, the old `.pmtiles`
+file can be deleted.
+
+### Using the tile server from the Docker Compose app
+
+Inside the `osiris` container, `127.0.0.1` is the container itself, so it cannot
+reach Martin on the host. To use the local tile server from the compose app,
+publish Martin on a reachable interface and set this in `.env`:
+
+```bash
+BASEMAP_URL=http://host.docker.internal:3001
+```
+
+The `osiris` service already maps `host.docker.internal`. This is not wired up in
+the repository yet: `basemap:up` publishes Martin on `127.0.0.1` only, and the
+compose file has no basemap service.

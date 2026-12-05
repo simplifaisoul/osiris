@@ -67,3 +67,7 @@ scanner_backend_backup.js
 # Local checkouts of third-party tools; not part of this app
 /scratch/astra/
 /scratch/mast3r/
+
+# Basemap tile server data (world map, fonts, generated config). Gigabytes;
+# rebuilt by `npm run basemap:setup`.
+/basemap/data/
