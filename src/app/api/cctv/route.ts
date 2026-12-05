@@ -101,6 +101,11 @@ import { fetchTallinnCameras } from './tallinn';
 import { fetchAndorraCameras } from './andorra';
 import { fetchDwdCameras } from './dwd';
 import { fetchDenmarkCameras } from './denmark';
+import { fetchNorwayCameras } from './norway';
+import { fetchBudapestCameras } from './budapest';
+import { fetchBosniaCameras } from './bosnia';
+import { fetchDurhamCameras } from './durham';
+import { fetchAlertCaliforniaCameras } from './alertcalifornia';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -553,6 +558,15 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   /* The weather service's cameras; 'germany' has the country's broadcast ones. */
   'dwd': fetchDwdCameras,
   'denmark': fetchDenmarkCameras,
+  /* Statens vegvesen's road cameras; Budapest Közút's city cameras; BIHAMK's
+     road and border cameras. */
+  'norway': fetchNorwayCameras,
+  'budapest': fetchBudapestCameras,
+  'bosnia': fetchBosniaCameras,
+  /* Durham Region's intersection cameras (Ontario); ALERTCalifornia's wildfire
+     cameras on California's lookouts and ridgetops. */
+  'durham': fetchDurhamCameras,
+  'alertcalifornia': fetchAlertCaliforniaCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -962,6 +976,10 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (inGermany) regions.push('germany', 'dwd');
   // Denmark, beside the broad 'europe' box, which carries none of its cameras
   if (lat > 54.5 && lat < 57.8 && lng > 8.0 && lng < 15.3) regions.push('denmark');
+  // Norway, Budapest and Bosnia and Herzegovina, inside the broad 'europe' box, which carries none of their cameras
+  if (lat > 57.8 && lat < 71.4 && lng > 4.4 && lng < 31.3) regions.push('norway');
+  if (lat > 47.3 && lat < 47.65 && lng > 18.9 && lng < 19.35) regions.push('budapest');
+  if (lat > 42.5 && lat < 45.3 && lng > 15.7 && lng < 19.7) regions.push('bosnia');
   if (inFrance) regions.push('france');
   if (inSpain) regions.push('spain');
   // Basque Country (Open Data Euskadi) — explicit, since the DGT feed behind 'spain' does not cover it
@@ -1023,6 +1041,9 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > -41.2 && lat < -38.4 && lng > 174.6 && lng < 177.0) regions.push('horizons');
   // South Africa (SANRAL)
   if (lat > -35 && lat < -22 && lng > 16.3 && lng < 33) regions.push('south-africa');
+  // Durham Region (Ontario) and ALERTCalifornia's wildfire cameras
+  if (lat > 43.75 && lat < 44.55 && lng > -79.25 && lng < -78.55) regions.push('durham');
+  if (lat > 32.4 && lat < 42.1 && lng > -124.6 && lng < -114.0) regions.push('alertcalifornia');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
