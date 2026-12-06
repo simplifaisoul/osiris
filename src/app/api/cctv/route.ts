@@ -106,6 +106,11 @@ import { fetchBudapestCameras } from './budapest';
 import { fetchBosniaCameras } from './bosnia';
 import { fetchDurhamCameras } from './durham';
 import { fetchAlertCaliforniaCameras } from './alertcalifornia';
+import { fetchNorthEastCameras } from './northeast';
+import { fetchPuertoRicoCameras } from './puertorico';
+import { fetchKoelnCameras } from './koeln';
+import { fetchBrnoCameras } from './brno';
+import { fetchGenevaCameras } from './geneva';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -567,6 +572,14 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
      cameras on California's lookouts and ridgetops. */
   'durham': fetchDurhamCameras,
   'alertcalifornia': fetchAlertCaliforniaCameras,
+  /* Tyne and Wear UTMC's junction cameras (North East England); Puerto Rico's
+     highway authority; Cologne's and Brno's traffic control centres; the
+     canton of Geneva's motorway cameras. */
+  'northeast-england': fetchNorthEastCameras,
+  'puerto-rico': fetchPuertoRicoCameras,
+  'koeln': fetchKoelnCameras,
+  'brno': fetchBrnoCameras,
+  'geneva': fetchGenevaCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -1044,6 +1057,12 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   // Durham Region (Ontario) and ALERTCalifornia's wildfire cameras
   if (lat > 43.75 && lat < 44.55 && lng > -79.25 && lng < -78.55) regions.push('durham');
   if (lat > 32.4 && lat < 42.1 && lng > -124.6 && lng < -114.0) regions.push('alertcalifornia');
+  // North East England, Puerto Rico, Cologne, Brno and Geneva
+  if (lat > 54.3 && lat < 55.95 && lng > -2.9 && lng < -1.0) regions.push('northeast-england');
+  if (lat > 17.8 && lat < 18.6 && lng > -67.4 && lng < -65.2) regions.push('puerto-rico');
+  if (lat > 50.83 && lat < 51.09 && lng > 6.77 && lng < 7.17) regions.push('koeln');
+  if (lat > 49.08 && lat < 49.32 && lng > 16.42 && lng < 16.8) regions.push('brno');
+  if (lat > 46.12 && lat < 46.38 && lng > 5.93 && lng < 6.33) regions.push('geneva');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
