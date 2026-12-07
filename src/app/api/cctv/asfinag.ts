@@ -11,7 +11,7 @@ const ASFINAG_HEADERS = {
   'Origin': 'https://www.asfinag.at',
 };
 
-interface AsfinagWebcam {
+export interface AsfinagWebcam {
   wcs_id?: string;
   wgs84_lat?: number;
   wgs84_lon?: number;
@@ -35,7 +35,13 @@ let cachedCameras: CctvCamera[] | null = null;
 let cacheExpiresAt = 0;
 let pendingFetch: Promise<CctvCamera[]> | null = null;
 
-function toAsfinagCamera(cam: AsfinagWebcam): CctvCamera | null {
+/** Austria and the neighbours whose cameras the list carries (Slovenia, Croatia, South Tyrol). */
+const AREA = { minLat: 42, maxLat: 50.5, minLng: 8, maxLng: 20 };
+const inArea = (lat: number, lng: number) =>
+  lat >= AREA.minLat && lat <= AREA.maxLat && lng >= AREA.minLng && lng <= AREA.maxLng;
+
+/** Map one camera of the list, or null when it is unusable. Exported for tests. */
+export function toAsfinagCamera(cam: AsfinagWebcam): CctvCamera | null {
   if (!cam.wcs_id || !cam.wgs84_lat || !cam.wgs84_lon || !cam.url_campic) {
     return null;
   }
@@ -45,10 +51,16 @@ function toAsfinagCamera(cam: AsfinagWebcam): CctvCamera | null {
     return null;
   }
 
+  // Upper Austria's own cameras (LOOE_…) come with latitude and longitude the
+  // wrong way round, which put them in the Horn of Africa.
+  let lat = cam.wgs84_lat, lng = cam.wgs84_lon;
+  if (!inArea(lat, lng) && inArea(lng, lat)) [lat, lng] = [lng, lat];
+  if (!inArea(lat, lng)) return null;
+
   return {
     id: `asfinag-${cam.wcs_id}`,
-    lat: cam.wgs84_lat,
-    lng: cam.wgs84_lon,
+    lat,
+    lng,
     name: cam.position_txt || cam.direction_txt || 'ASFINAG Webcam',
     city: 'Austria',
     country: 'Austria',
