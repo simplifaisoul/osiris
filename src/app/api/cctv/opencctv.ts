@@ -1,5 +1,6 @@
 import { stealthFetch } from '@/lib/stealthFetch';
 import { cachedSource } from '@/lib/sourceCache';
+import { MACAU_STREAMS } from './macau';
 import { proxiedImageUrl, type CctvCamera, type CctvStreamType } from './types';
 
 /**
@@ -247,7 +248,8 @@ function loader(region: string, bounds: Bounds, cap: number, skip?: Bounds) {
       if (r.status !== 'fulfilled') continue;
       for (const rec of r.value) {
         const cam = mapRecord(rec);
-        if (cam) seen.set(cam.id, cam);
+        // ./macau serves DSAT's cameras itself, placed from DSAT's own names.
+        if (cam && !(cam.stream_url && MACAU_STREAMS.has(cam.stream_url))) seen.set(cam.id, cam);
       }
     }
 

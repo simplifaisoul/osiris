@@ -111,6 +111,8 @@ import { fetchPuertoRicoCameras } from './puertorico';
 import { fetchKoelnCameras } from './koeln';
 import { fetchBrnoCameras } from './brno';
 import { fetchGenevaCameras } from './geneva';
+import { fetchCroatiaCameras } from './croatia';
+import { fetchMacauCameras } from './macau';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -580,6 +582,12 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'koeln': fetchKoelnCameras,
   'brno': fetchBrnoCameras,
   'geneva': fetchGenevaCameras,
+  /* Croatia's motorway cameras: Hrvatske autoceste and the Bina-Istra
+     concession, from HAC's LiveTrafficHR map. */
+  'croatia': fetchCroatiaCameras,
+  /* Macau's transport bureau (DSAT): live traffic cameras placed from the
+     streets their names give. */
+  'macau': fetchMacauCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -626,9 +634,9 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    cameras are 51 lists, about 13 MB together. Austin, like Queensland, reads
    the date on each of its ~820 pictures. Missouri waits up to 8s on each
    streaming server that does not answer. Madrid reads the date on each of its
-   ~360 pictures, and Seattle and Semarang ask for each of their ~390 and ~75
-   playlists. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang']);
+   ~360 pictures and Croatia on each of its ~390, and Seattle and Semarang ask
+   for each of their ~390 and ~75 playlists. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1063,6 +1071,10 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 50.83 && lat < 51.09 && lng > 6.77 && lng < 7.17) regions.push('koeln');
   if (lat > 49.08 && lat < 49.32 && lng > 16.42 && lng < 16.8) regions.push('brno');
   if (lat > 46.12 && lat < 46.38 && lng > 5.93 && lng < 6.33) regions.push('geneva');
+  // Croatia
+  if (lat > 42.3 && lat < 46.6 && lng > 13.4 && lng < 19.5) regions.push('croatia');
+  // Macau
+  if (lat > 22.1 && lat < 22.22 && lng > 113.52 && lng < 113.61) regions.push('macau');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)

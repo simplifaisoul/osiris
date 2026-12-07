@@ -110,6 +110,10 @@ const SKYLINE_SPAIN: CctvCamera[] = [
 
 const SPAIN_CAMERAS: CctvCamera[] = [...YOUTUBE_LIVE, ...SKYLINE_SPAIN];
 
+/** Mainland Spain with the Balearics, Ceuta and Melilla, and the Canaries. */
+const inSpain = (lat: number, lng: number) =>
+  (lat > 35 && lat < 44 && lng > -9.5 && lng < 4.5) || (lat > 27.5 && lat < 29.5 && lng > -18.3 && lng < -13.3);
+
 let dgtCache: { cameras: CctvCamera[], timestamp: number } | null = null;
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -131,10 +135,14 @@ async function fetchDGTCameras(): Promise<CctvCamera[]> {
 
     const cameras: CctvCamera[] = [];
     for (const cam of data.camaras) {
-      const lat = parseFloat(cam.latitud);
+      let lat = parseFloat(cam.latitud);
       const lng = parseFloat(cam.longitud);
-      
+
       if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) continue;
+      // A few rows carry typos: a stray minus on the latitude (39° S) or a dropped digit (3° N).
+      // Put a lost sign back when that lands the camera in Spain; leave out any other point outside it.
+      if (!inSpain(lat, lng) && inSpain(-lat, lng)) lat = -lat;
+      if (!inSpain(lat, lng)) continue;
 
       const direction = cam.sentido !== '-' ? ` (${cam.sentido === '+' ? 'Ascending' : cam.sentido})` : '';
       const name = `${cam.carretera} km ${cam.pk}${direction}`;
