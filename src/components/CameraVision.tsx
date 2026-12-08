@@ -278,7 +278,7 @@ function doing(state: Look): string {
   return 'ANALYSING';
 }
 
-export default function CameraVision({ camera, fit, ready }: { camera: VisionCamera; fit: 'cover' | 'contain'; ready: boolean }) {
+export default function CameraVision({ camera, fit, ready, mini = false }: { camera: VisionCamera; fit: 'cover' | 'contain'; ready: boolean; mini?: boolean }) {
   const state = useLook(camera.id);
   const source = sourceOf(camera);
   if (!source) return null;
@@ -289,6 +289,19 @@ export default function CameraVision({ camera, fit, ready }: { camera: VisionCam
   const start = (watch: number) => { look(camera, { watch, by: 'you' }).catch(() => {}); };
   const warm = () => prime(camera);
   const accent = oi ? 'var(--cyan-primary)' : 'var(--gold-primary)';
+
+  /* A thumbnail on the minimized wall keeps the live picture clear: a look in
+     progress carries on, shown by a dot and, for a watch, how far along it is. */
+  if (mini) return busy ? (
+    <>
+      <span className="absolute top-1 right-1 z-30 w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />
+      {state.mode === 'watch' && state.watch && (
+        <div className="absolute bottom-0 left-0 right-0 h-[2px] z-30 bg-white/10">
+          <div className="h-full transition-[width] duration-700" style={{ width: `${(state.watch.elapsed / state.watch.seconds) * 100}%`, background: accent }} />
+        </div>
+      )}
+    </>
+  ) : null;
 
   return (
     <>
@@ -303,18 +316,19 @@ export default function CameraVision({ camera, fit, ready }: { camera: VisionCam
 
       {/* The controls, until there is something to show. */}
       {ready && !a && !busy && state?.status !== 'error' && (
-        <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1">
+        /* A narrow picture (a phone's wall) has room for the icons, not the words. */
+        <div className="absolute bottom-1.5 left-1.5 @[300px]:bottom-3 @[300px]:left-3 z-30 flex items-center gap-1">
           <button onClick={() => start(0)} onPointerEnter={warm} onFocus={warm} onTouchStart={warm} aria-label="AI analyze this frame"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-black/80 border text-[9px] font-mono font-bold tracking-[0.2em] transition-all hover:bg-[var(--gold-primary)] hover:text-black hover:shadow-[0_0_18px_var(--gold-primary)]"
+            className="flex items-center gap-1.5 p-1.5 @[300px]:px-2.5 bg-black/80 border text-[9px] font-mono font-bold tracking-[0.2em] transition-all hover:bg-[var(--gold-primary)] hover:text-black hover:shadow-[0_0_18px_var(--gold-primary)]"
             style={{ borderColor: 'var(--gold-primary)', color: 'var(--gold-primary)' }} title="Count what is in view and read the vehicles' colours: free, on this device">
-            <ScanSearch className="w-3 h-3" /> AI ANALYZE
+            <ScanSearch className="w-3 h-3" /><span className="hidden @[300px]:inline">AI ANALYZE</span>
           </button>
           <button onClick={() => start(WATCH_SECONDS)} onPointerEnter={warm} onFocus={warm} onTouchStart={warm} aria-label={`Watch for ${WATCH_SECONDS} seconds`}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-black/75 border border-white/15 text-[9px] font-mono tracking-[0.2em] text-[var(--text-secondary)] transition-colors hover:text-white hover:border-white/40"
+            className="flex items-center gap-1.5 p-1.5 @[300px]:px-2.5 bg-black/75 border border-white/15 text-[9px] font-mono tracking-[0.2em] text-[var(--text-secondary)] transition-colors hover:text-white hover:border-white/40"
             title={source === 'video'
               ? `Follow the stream for ${WATCH_SECONDS} seconds and count every vehicle that passes`
               : `Follow the feed for ${WATCH_SECONDS} seconds and see how it changes`}>
-            <Timer className="w-3 h-3" /> WATCH {WATCH_SECONDS}S
+            <Timer className="w-3 h-3" /><span className="hidden @[300px]:inline">WATCH {WATCH_SECONDS}S</span>
           </button>
         </div>
       )}

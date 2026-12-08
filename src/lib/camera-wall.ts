@@ -49,6 +49,27 @@ export function wallColumns(n: number): number {
   return n <= 1 ? 1 : n <= 4 ? 2 : n <= 6 ? 3 : 4;
 }
 
+/**
+ * How the wall is shown: a strip of small live tiles that keeps every camera
+ * playing (and watching) out of the way, a panel beside the map, or the whole
+ * screen.
+ */
+export type WallMode = 'min' | 'dock' | 'full';
+
+/**
+ * The fullscreen grid with one of `n` cameras in the spotlight. It takes the
+ * left of the screen, spanning every row, and the others stack beside it: one
+ * column of them, or two once there are more than four.
+ */
+export function spotlightGrid(n: number): { columns: string; rows: string } {
+  const others = Math.max(1, n - 1);
+  const side = others > 4 ? 2 : 1;
+  return {
+    columns: `minmax(0,3fr) repeat(${side},minmax(0,1fr))`,
+    rows: `repeat(${Math.ceil(others / side)},minmax(0,1fr))`,
+  };
+}
+
 /** What the cameras on the wall add up to. */
 export interface WallTotals {
   /** Cameras analysed, of `cameras` on the wall; `working` are being read now. */
