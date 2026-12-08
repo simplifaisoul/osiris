@@ -6,10 +6,11 @@ export const dynamic = 'force-dynamic';
 /**
  * Thin proxy to the OSIRIS Intelligence Layer (osiris-intel).
  *
+ * On Vercel: INTEL_URL is injected by the `intel` service binding in vercel.json
  * In Docker: fetches from http://osiris-intel:4000/resolve
  * In dev:    fetches from http://localhost:4000/resolve
  *
- * All intelligence logic lives in the intel container — this route
+ * All intelligence logic lives in the intel service — this route
  * just validates the request and forwards it.
  */
 
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
       const val = searchParams.get(key);
       if (val) params.set(key, val);
     }
-    const res = await fetch(`${INTEL_URL}/resolve?${params}`, {
+    const res = await fetch(new URL(`resolve?${params}`, INTEL_URL), {
       signal: AbortSignal.timeout(15000),
       headers: { 'X-Forwarded-For': clientIp },
     });
