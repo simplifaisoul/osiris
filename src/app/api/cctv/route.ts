@@ -113,6 +113,8 @@ import { fetchBrnoCameras } from './brno';
 import { fetchGenevaCameras } from './geneva';
 import { fetchCroatiaCameras } from './croatia';
 import { fetchMacauCameras } from './macau';
+import { fetchHvoCameras } from './hvo';
+import { fetchIngvCameras } from './ingv';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -588,6 +590,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   /* Macau's transport bureau (DSAT): live traffic cameras placed from the
      streets their names give. */
   'macau': fetchMacauCameras,
+  /* Volcano observatories: USGS HVO's 4K webcams on Kīlauea and Mauna Loa;
+     INGV's live Etna and Aeolian Islands channels. */
+  'hvo': fetchHvoCameras,
+  'ingv': fetchIngvCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -1075,6 +1081,9 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 42.3 && lat < 46.6 && lng > 13.4 && lng < 19.5) regions.push('croatia');
   // Macau
   if (lat > 22.1 && lat < 22.22 && lng > 113.52 && lng < 113.61) regions.push('macau');
+  // Volcano observatories: Hawaiʻi; Etna and the Aeolian Islands
+  if (lat > 18.8 && lat < 20.4 && lng > -156.2 && lng < -154.7) regions.push('hvo');
+  if (lat > 37.3 && lat < 38.95 && lng > 14.5 && lng < 15.5) regions.push('ingv');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
