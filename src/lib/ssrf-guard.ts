@@ -247,8 +247,14 @@ export function isRateLimited(ip: string, limit: number = 20, windowMs: number =
  * forwarded entry rather than the leftmost. Anything that does not parse as an
  * address collapses to a single shared 'unknown' bucket, which throttles
  * unidentifiable callers together rather than exempting them.
+ *
+ * Those headers mean nothing without an edge or proxy in front: a client that
+ * reaches the port directly writes them itself. Such an install can set
+ * OSIRIS_IGNORE_FORWARDED_HEADERS=true, and every caller then shares one bucket.
  */
 export function getClientIp(req: Request): string {
+  if (process.env.OSIRIS_IGNORE_FORWARDED_HEADERS === 'true') return 'unknown';
+
   const h = (name: string) => req.headers.get(name)?.trim() || '';
 
   // Set by the edge itself, not forwardable by the client.
