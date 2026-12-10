@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
-import { OSM_BACKUP_STYLE } from '@/lib/basemap/osm-backup';
+import backupStyle from '@/lib/basemap/dark-matter-backup.json';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
@@ -15,8 +15,9 @@ import { OSM_BACKUP_STYLE } from '@/lib/basemap/osm-backup';
  * BASEMAP_URL is the tile server and BASEMAP_TILESET the world map on it.
  * Tile addresses carry the tileset, so a new world map gets new addresses and
  * every tile can be cached for a year. Without them, or when the tile server
- * doesn't answer, the style is OpenStreetMap's own map (lib/basemap/osm-backup),
- * which the browser loads from openstreetmap.org; everything else answers 503.
+ * doesn't answer, the style is the backup (lib/basemap/dark-matter-backup.json):
+ * CARTO's Dark Matter over OpenFreeMap's tiles, which the browser loads from
+ * tiles.openfreemap.org. Everything else here answers 503 then.
  */
 export const dynamic = 'force-dynamic';
 
@@ -105,8 +106,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
 
   if (path.length === 1 && path[0] === 'style') {
     const maxzoom = configured ? await tilesetMaxzoom(server, tileset) : null;
-    // No tile server, or none answering: OpenStreetMap's map, never cached, so ours is back as soon as it answers.
-    if (maxzoom === null) return NextResponse.json(OSM_BACKUP_STYLE, { headers: { 'Cache-Control': 'no-store' } });
+    // No tile server, or none answering: the backup, never cached, so ours is back as soon as it answers.
+    if (maxzoom === null) return NextResponse.json(backupStyle, { headers: { 'Cache-Control': 'no-store' } });
     return new NextResponse(styleFor(publicOrigin(req), tileset, maxzoom), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
     });

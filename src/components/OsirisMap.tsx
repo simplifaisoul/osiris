@@ -471,8 +471,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     /* CARTO's Dark Matter over the OpenStreetMap world map, from our own tile
        server through /api/basemap. CARTO, the previous source, refuses
        osirisai.live; its cached tiles stand in when our server can't deliver.
-       With no tile server set up, or none answering, the style is
-       OpenStreetMap's own map instead (lib/basemap/osm-backup). */
+       With no tile server set up, or none answering, the style is the dark
+       backup instead: Dark Matter over OpenFreeMap's tiles
+       (lib/basemap/dark-matter-backup.json). */
     const origin = window.location.origin;
     const styleUrl = `${origin}/api/basemap/style`;
 
