@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
+import { OSM_BACKUP_STYLE } from '@/lib/basemap/osm-backup';
 
 const SERVER = 'http://tiles.internal:3000';
 
@@ -14,12 +15,19 @@ afterEach(() => {
 });
 
 describe('GET /api/basemap without a tile server', () => {
-  it('serves no style and sends nobody to another map source', async () => {
+  it('serves OpenStreetMap’s map as the style, uncached', async () => {
     const res = await get('style');
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(200);
     expect(res.headers.get('location')).toBeNull();
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect((await res.json()).error).toMatch(/BASEMAP_URL/);
+    expect(await res.json()).toEqual(OSM_BACKUP_STYLE);
+  });
+
+  it('serves OpenStreetMap tiles with its credit, and Noto Sans for OSIRIS’s own labels', () => {
+    const osm = OSM_BACKUP_STYLE.sources.osm as { tiles: string[]; attribution: string };
+    expect(osm.tiles).toEqual(['https://tile.openstreetmap.org/{z}/{x}/{y}.png']);
+    expect(osm.attribution).toContain('https://www.openstreetmap.org/copyright');
+    expect(OSM_BACKUP_STYLE.glyphs).toContain('{fontstack}/{range}');
   });
 
   it('serves no tiles', async () => {
@@ -54,10 +62,25 @@ describe('GET /api/basemap with a tile server', () => {
   });
 
   it('keeps the style’s own zoom range when the tile server can’t say', async () => {
-    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unanswered');
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('connect ECONNREFUSED'); }));
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unsized');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ tilejson: '3.0.0' })));
     const style = await (await get('style')).json();
     expect(style.sources.protomaps.maxzoom).toBe(14);
+  });
+
+  it('serves OpenStreetMap’s map, uncached, when the tile server doesn’t answer', async () => {
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unanswered');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('connect ECONNREFUSED'); }));
+    const res = await get('style');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual(OSM_BACKUP_STYLE);
+  });
+
+  it('serves OpenStreetMap’s map when the tile server doesn’t hold the tileset', async () => {
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-missing');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not found', { status: 404 })));
+    expect(await (await get('style')).json()).toEqual(OSM_BACKUP_STYLE);
   });
 
   it('uses http only on localhost', async () => {

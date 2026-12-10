@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
+import { OSM_BACKUP_STYLE } from '@/lib/basemap/osm-backup';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
@@ -13,8 +14,9 @@ import style from '@/lib/basemap/dark-matter.json';
  *
  * BASEMAP_URL is the tile server and BASEMAP_TILESET the world map on it.
  * Tile addresses carry the tileset, so a new world map gets new addresses and
- * every tile can be cached for a year. Both are required: without them every
- * request here answers 503, and the map has no basemap.
+ * every tile can be cached for a year. Without them, or when the tile server
+ * doesn't answer, the style is OpenStreetMap's own map (lib/basemap/osm-backup),
+ * which the browser loads from openstreetmap.org; everything else answers 503.
  */
 export const dynamic = 'force-dynamic';
 
@@ -37,19 +39,28 @@ function publicOrigin(req: Request): string {
 const MAX_ZOOM = style.sources.protomaps.maxzoom;
 const zooms = new Map<string, { maxzoom: number; at: number }>();
 
-/** The deepest zoom the tileset holds, from the tile server's TileJSON. Past it the map enlarges the deepest tiles instead of asking for ones that don't exist. */
-async function tilesetMaxzoom(server: string, tileset: string): Promise<number> {
+/**
+ * The deepest zoom the tileset holds, from the tile server's TileJSON. Past it
+ * the map enlarges the deepest tiles instead of asking for ones that don't exist.
+ * Null when the tile server can't be reached or doesn't hold the tileset.
+ */
+async function tilesetMaxzoom(server: string, tileset: string): Promise<number | null> {
   const key = `${server}/${tileset}`;
   const known = zooms.get(key);
   if (known && Date.now() - known.at < 60_000) return known.maxzoom;
+  let res: Response;
   try {
-    const res = await fetch(`${server}/${tileset}`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
-    const z = res.ok ? Number((await res.json())?.maxzoom) : NaN;
-    if (Number.isInteger(z) && z >= 0 && z <= MAX_ZOOM) {
-      zooms.set(key, { maxzoom: z, at: Date.now() });
-      return z;
-    }
-  } catch { /* the style's own zoom range, below */ }
+    res = await fetch(`${server}/${tileset}`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const z = Number((await res.json().catch(() => null))?.maxzoom);
+  if (Number.isInteger(z) && z >= 0 && z <= MAX_ZOOM) {
+    zooms.set(key, { maxzoom: z, at: Date.now() });
+    return z;
+  }
+  // It answered without a usable zoom: the style's own zoom range.
   return MAX_ZOOM;
 }
 
@@ -92,16 +103,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const tileset = process.env.BASEMAP_TILESET?.trim() ?? '';
   const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
 
+  if (path.length === 1 && path[0] === 'style') {
+    const maxzoom = configured ? await tilesetMaxzoom(server, tileset) : null;
+    // No tile server, or none answering: OpenStreetMap's map, never cached, so ours is back as soon as it answers.
+    if (maxzoom === null) return NextResponse.json(OSM_BACKUP_STYLE, { headers: { 'Cache-Control': 'no-store' } });
+    return new NextResponse(styleFor(publicOrigin(req), tileset, maxzoom), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
+    });
+  }
   if (!configured) {
     return NextResponse.json(
       { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
-  }
-  if (path.length === 1 && path[0] === 'style') {
-    return new NextResponse(styleFor(publicOrigin(req), tileset, await tilesetMaxzoom(server, tileset)), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
-    });
   }
 
   const [kind, ...rest] = path;
