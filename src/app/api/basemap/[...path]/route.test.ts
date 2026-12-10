@@ -126,3 +126,48 @@ describe('GET /api/basemap with a tile server', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
   });
 });
+
+describe('GET /api/basemap with public upstreams and no tile server', () => {
+  beforeEach(() => {
+    vi.stubEnv('BASEMAP_TILES_URL', 'https://tiles.example/world/{z}/{x}/{y}.mvt');
+    vi.stubEnv('BASEMAP_FONTS_URL', 'https://fonts.example/{fontstack}/{range}.pbf');
+    vi.stubEnv('BASEMAP_SPRITE_URL', 'https://sprites.example/dark');
+  });
+
+  it('serves a style without a tile server and without a TileJSON lookup', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await get('style');
+    expect(res.status).toBe(200);
+    const style = await res.json();
+    expect(style.sources.protomaps.tiles).toEqual(['https://www.osirisai.live/api/basemap/tiles/protomaps/{z}/{x}/{y}']);
+    expect(style.sources.protomaps.maxzoom).toBe(14);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('fills the tile template, with no tileset value needed', async () => {
+    const fetchMock = vi.fn(async () => new Response('tile', { headers: { 'content-type': 'application/x-protobuf' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await get('tiles/protomaps/3/4/2');
+    expect(res.status).toBe(200);
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe('https://tiles.example/world/3/4/2.mvt');
+  });
+
+  it('relays glyphs and icons through their public templates', async () => {
+    const fetchMock = vi.fn(async () => new Response('asset'));
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await get(`fonts/${encodeURIComponent('Montserrat Medium')}/0-255`)).status).toBe(200);
+    expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe('https://fonts.example/Montserrat%20Medium/0-255.pbf');
+    expect((await get('sprite@2x.png')).status).toBe(200);
+    expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toBe('https://sprites.example/dark@2x.png');
+  });
+
+  it('names the missing public setting when a font has no source', async () => {
+    vi.stubEnv('BASEMAP_FONTS_URL', '');
+    vi.stubGlobal('fetch', vi.fn());
+    const res = await get('fonts/Noto%20Sans%20Regular/0-255');
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/BASEMAP_FONTS_URL/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
