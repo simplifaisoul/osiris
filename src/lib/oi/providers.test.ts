@@ -105,6 +105,28 @@ describe('createChat', () => {
     expect(calls[1].body.reasoning_effort).toBeUndefined();
   });
 
+  it('turns DeepSeek thinking off so the answer lands in content, and defaults to a live model', async () => {
+    const info = PROVIDERS.find(p => p.id === 'deepseek')!;
+    expect(info.defaultModel).toBe('deepseek-flash');
+    expect(info.suggested).not.toContain('deepseek-chat');
+    const { f, calls } = fakeFetch(openaiReply('ok'));
+    expect((await createChat('deepseek', KEY, 'deepseek-flash', f)(REQ)).text).toBe('ok');
+    expect(calls[0].body.thinking).toEqual({ type: 'disabled' });
+  });
+
+  it('stops sending DeepSeek thinking if the endpoint refuses it, and leaves other providers alone', async () => {
+    const { f, calls } = fakeFetch(
+      jsonRes({ error: { message: "Unknown parameter: 'thinking'" } }, 400),
+      openaiReply('ok'),
+    );
+    expect((await createChat('deepseek', KEY, 'deepseek-flash', f)(REQ)).text).toBe('ok');
+    expect(calls[0].body.thinking).toEqual({ type: 'disabled' });
+    expect(calls[1].body.thinking).toBeUndefined();
+    const other = fakeFetch(openaiReply('ok'));
+    await createChat('groq', KEY, 'some-model', other.f)(REQ);
+    expect(other.calls[0].body.thinking).toBeUndefined();
+  });
+
   it('retries once when the provider is busy', async () => {
     const { f, calls } = fakeFetch(jsonRes({ error: { message: 'slow down' } }, 429, { 'retry-after': '0' }), openaiReply('ok'));
     expect((await createChat('deepseek', KEY, 'deepseek-chat', f)(REQ)).text).toBe('ok');

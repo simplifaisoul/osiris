@@ -67,7 +67,7 @@ const DEFS: ProviderDef[] = ([
   {
     id: 'deepseek', name: 'DeepSeek', wire: 'openai', base: 'https://api.deepseek.com',
     keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk-…',
-    defaultModel: 'deepseek-chat', suggested: ['deepseek-chat', 'deepseek-reasoner'], concurrency: 4,
+    defaultModel: 'deepseek-flash', suggested: ['deepseek-flash', 'deepseek-v4-pro'], concurrency: 4,
   },
   {
     id: 'xai', name: 'xAI Grok', wire: 'openai', base: 'https://api.x.ai/v1',
@@ -226,12 +226,13 @@ type FetchLike = typeof fetch;
  * newer models want `max_completion_tokens`. On a 400 naming one of these, the
  * call is repeated without it rather than failing the run.
  */
-interface Relax { temperature: boolean; json: boolean; completionTokens: boolean; effort: boolean; images: boolean }
+interface Relax { temperature: boolean; json: boolean; completionTokens: boolean; effort: boolean; images: boolean; thinking: boolean }
 
 function relaxFor(message: string, r: Relax, sentImages = false): Relax | null {
   // A text-only model refusing a picture: ask again with words alone. Checked first, since such errors often mention the content's type or mime too.
   if (sentImages && !r.images && /image|vision|multimodal|multi-modal|image_url|inline_?data|content.{0,30}(array|list|type|part)|does not support|not supported|unsupported/i.test(message)) return { ...r, images: true };
   if (!r.effort && /reasoning_effort|reasoning effort/i.test(message)) return { ...r, effort: true };
+  if (!r.thinking && /thinking/i.test(message)) return { ...r, thinking: true };
   if (!r.temperature && /temperature/i.test(message)) return { ...r, temperature: true };
   if (!r.completionTokens && /max_tokens|max_completion_tokens/i.test(message)) return { ...r, completionTokens: true };
   if (!r.json && /response_format|json|responseMimeType|mime/i.test(message)) return { ...r, json: true };
@@ -332,6 +333,8 @@ function buildRequest(def: ProviderDef, key: string, model: string, req: ChatReq
         ...(req.temperature !== undefined && !r.temperature && !reasoning ? { temperature: req.temperature } : {}),
         // A panel turn needs a considered answer, not a long deliberation: low effort keeps a run to minutes.
         ...(reasoning && !r.effort ? { reasoning_effort: 'low' } : {}),
+        // DeepSeek's V4 models think by default and can spend the whole budget on it, leaving `content` empty. A panel turn wants the answer only.
+        ...(def.id === 'deepseek' && !r.thinking ? { thinking: { type: 'disabled' } } : {}),
         ...(req.json && !r.json ? { response_format: { type: 'json_object' } } : {}),
       }),
     },
@@ -414,7 +417,7 @@ export function createChat(provider: ProviderId, key: string, model: string, f: 
   const def = BY_ID.get(provider);
   if (!def) throw new ProviderError('bad_request', 'Unknown provider');
   if (def.wire === 'demo') return createDemoChat([300, 1400]);
-  let relax: Relax = { temperature: false, json: false, completionTokens: false, effort: false, images: false };
+  let relax: Relax = { temperature: false, json: false, completionTokens: false, effort: false, images: false, thinking: false };
 
   return async function chat(req: ChatRequest): Promise<ChatResult> {
     let retried = false;
