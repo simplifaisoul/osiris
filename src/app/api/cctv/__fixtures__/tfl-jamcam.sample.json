@@ -1,0 +1,122 @@
+[
+ {
+  "id": "JamCams_00002.00865",
+  "commonName": "A406 Billet Upass E",
+  "lat": 51.60067,
+  "lon": -0.01594,
+  "additionalProperties": [
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "available",
+    "sourceSystemKey": "JamCams",
+    "value": "true",
+    "modified": "2026-12-02T14:35:21.317Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "imageUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00002.00865.jpg",
+    "modified": "2026-12-02T14:35:21.317Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "videoUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00002.00865.mp4",
+    "modified": "2026-12-02T14:35:21.317Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "cameraView",
+    "key": "view",
+    "sourceSystemKey": "JamCams",
+    "value": "West",
+    "modified": "2026-12-02T14:35:21.317Z"
+   }
+  ]
+ },
+ {
+  "id": "JamCams_00001.02151",
+  "commonName": "Romford Rd / Tennyson Rd",
+  "lat": 51.5421,
+  "lon": 0.00524,
+  "additionalProperties": [
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "available",
+    "sourceSystemKey": "JamCams",
+    "value": "true",
+    "modified": "2026-12-09T01:41:54.407Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "imageUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00001.02151.jpg",
+    "modified": "2026-12-09T01:41:54.407Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "videoUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00001.02151.mp4",
+    "modified": "2026-12-09T01:41:54.407Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "cameraView",
+    "key": "view",
+    "sourceSystemKey": "JamCams",
+    "value": "ZOOM WEST-The Grove",
+    "modified": "2026-12-09T01:41:54.407Z"
+   }
+  ]
+ },
+ {
+  "id": "JamCams_00001.04653",
+  "commonName": "A24 South of Trevelyan Rd",
+  "lat": 51.424,
+  "lon": -0.17185,
+  "additionalProperties": [
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "available",
+    "sourceSystemKey": "JamCams",
+    "value": "false",
+    "modified": "2026-12-10T11:43:52.207Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "imageUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00001.04653.jpg",
+    "modified": "2026-12-10T11:43:52.207Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "payload",
+    "key": "videoUrl",
+    "sourceSystemKey": "JamCams",
+    "value": "https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/00001.04653.mp4",
+    "modified": "2026-12-10T11:43:52.207Z"
+   },
+   {
+    "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+    "category": "cameraView",
+    "key": "view",
+    "sourceSystemKey": "JamCams",
+    "value": "SOUTH - A24 jct Blackshaw Road",
+    "modified": "2026-12-10T11:43:52.207Z"
+   }
+  ]
+ }
+]

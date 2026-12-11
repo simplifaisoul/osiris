@@ -6,6 +6,7 @@ import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, Minim
 import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
 import { registerVideo, showLook } from '@/lib/vision/store';
+import { freshen, refreshInterval } from '@/lib/camera-preview';
 import CameraVision, { VisionReport } from './CameraVision';
 
 interface CameraViewerProps {
@@ -138,6 +139,22 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
 
   const streamType = resolvedEmbed ? 'iframe' : (camera?.stream_type || 'jpg');
   const streamUrl: string | undefined = resolvedEmbed || camera?.stream_url;
+
+  /* An MP4 camera (TfL, Quebec 511, APRR) is a short clip that its operator
+     overwrites at the same URL every few minutes. Looping the first copy would
+     replay old footage for as long as the viewer stays open, so re-request the
+     clip on the same cadence the map tiles use. */
+  const mp4Url = streamType === 'mp4' ? camera?.stream_url : undefined;
+  /* The cache-busted URL is made in the timer, not during render: freshen()
+     stamps the time, and a new src on every render would restart the clip.
+     Kept per URL, so switching cameras starts the new one from its plain URL. */
+  const [mp4Refresh, setMp4Refresh] = useState<{ url?: string; src?: string }>({});
+  useEffect(() => {
+    if (!mp4Url) return;
+    const id = setInterval(() => setMp4Refresh({ url: mp4Url, src: freshen(mp4Url) }), refreshInterval('mp4'));
+    return () => clearInterval(id);
+  }, [mp4Url]);
+  const mp4Src = mp4Url ? (mp4Refresh.url === mp4Url && mp4Refresh.src ? mp4Refresh.src : mp4Url) : undefined;
   const view = offPlatformView({ hostedOffPlatform, resolving, resolvedEmbed, offline });
   const externalOnly = view !== 'inline';
 
@@ -424,12 +441,14 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
               />
             ) : streamType === 'mp4' && camera.stream_url ? (
               <video
-                src={camera.stream_url}
+                src={mp4Src}
+                poster={camera.feed_url || undefined}
                 className={`w-full h-full ${fullscreen ? 'object-contain' : 'object-cover'}`}
                 autoPlay
                 muted
                 playsInline
                 loop
+                onError={() => setError(true)}
               />
             ) : streamType === 'iframe' && streamUrl ? (
               <iframe
