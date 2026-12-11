@@ -1,11 +1,11 @@
 /**
  * Public sources that need no key, ready to add to the map.
  *
- * Each one is a real feed from a different place: a world earthquake service,
- * a national weather service, a city open-data portal, a police force, a bike
- * share index, and a satellite tracker. The panel also takes any other public
- * JSON or GeoJSON address, so this list is a starting point rather than the
- * limit.
+ * Each one is a real feed from a different place: world earthquake services,
+ * natural-event, fire and storm trackers, national weather services, a city
+ * open-data portal, a police force, a bike share index, and a satellite
+ * tracker. The panel also takes any other public JSON or GeoJSON address, so
+ * this list is a starting point rather than the limit.
  */
 /**
  * The most feeds one browser saves, and the most /api/sources calls the route
@@ -85,5 +85,47 @@ export const SOURCE_PRESETS: SourcePreset[] = [
     where: 'Worldwide',
     url: 'https://api.citybik.es/v2/networks',
     color: '#00E676',
+  },
+  {
+    id: 'eonet-events',
+    name: 'Natural events',
+    where: 'Worldwide · open events',
+    url: 'https://eonet.gsfc.nasa.gov/api/v3/events/geojson?status=open&limit=100',
+    color: '#26C6DA',
+  },
+  {
+    id: 'eonet-wildfires',
+    name: 'Wildfires',
+    where: 'Worldwide · open events',
+    url: 'https://eonet.gsfc.nasa.gov/api/v3/events/geojson?status=open&category=wildfires&limit=100',
+    color: '#FF7043',
+  },
+  {
+    id: 'eonet-storms',
+    name: 'Severe storms',
+    where: 'Worldwide · open events',
+    url: 'https://eonet.gsfc.nasa.gov/api/v3/events/geojson?status=open&category=severeStorms&limit=100',
+    color: '#5C6BC0',
+  },
+  {
+    id: 'emsc-quakes',
+    name: 'Global earthquakes',
+    where: 'Worldwide · latest 100',
+    url: 'https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=100',
+    color: '#EF5350',
+  },
+  {
+    id: 'nws-stations',
+    name: 'Weather stations',
+    where: 'United States · 500 stations',
+    url: 'https://api.weather.gov/stations?limit=500',
+    color: '#66BB6A',
+  },
+  {
+    id: 'metar-europe',
+    name: 'Aviation weather',
+    where: 'Europe · latest reports',
+    url: 'https://aviationweather.gov/api/data/metar?format=json&bbox=-12,34,32,62&hours=1',
+    color: '#42A5F5',
   },
 ];
