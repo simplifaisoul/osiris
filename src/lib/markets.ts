@@ -123,6 +123,7 @@ export const FUNCTIONS = [
   { code: 'CRYPTO', key: 6, title: 'Digital Assets', section: 'crypto', aliases: ['XBT', 'COIN', 'COINS'] },
   { code: 'WATCH', key: 7, title: 'Watchlist', section: 'watch', aliases: ['MON', 'MONITOR', 'STARS'] },
   { code: 'DON', key: 8, title: 'DonBot Token Scan', section: 'donbot', aliases: ['DONBOT', 'TOKEN', 'SCAN'] },
+  { code: 'CVEN', key: 9, title: 'Crypto Exchanges', section: 'venues', aliases: ['VENUES', 'EXCH', 'EXCHANGES'] },
 ] as const;
 
 export type FunctionCode = (typeof FUNCTIONS)[number]['code'];

@@ -246,8 +246,9 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/markets',
         method: 'GET',
-        summary: 'Defence-sector equities and commodities.',
-        returns: ['stocks', 'timestamp'],
+        summary: 'Global market quotes, plus BTC and ETH spot prices from public exchanges.',
+        returns: ['indices', 'stocks', 'oil', 'commodities', 'crypto', 'fx', 'venues', 'scm_alerts', 'count', 'timestamp'],
+        notes: 'Quotes come from Yahoo Finance. `venues` holds BTC and ETH spot prices from Coinbase, Kraken, Bitstamp, KuCoin, MEXC and HTX, each with its source and last-update time. None of them needs a key.',
       },
       {
         path: '/api/crypto',

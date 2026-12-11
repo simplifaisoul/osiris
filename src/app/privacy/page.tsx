@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  Bot, Camera, ChevronDown, ExternalLink, HardDrive, KeyRound, Map as MapIcon, MessageCircle, Search, ShieldCheck, Sparkles, UserX, EyeOff,
+  Bot, Camera, ChevronDown, ExternalLink, HardDrive, KeyRound, Map as MapIcon, MessageCircle, Search, ShieldCheck, Sparkles, TrendingUp, UserX, EyeOff,
 } from 'lucide-react';
 
 export const metadata: Metadata = {
@@ -193,6 +193,16 @@ export default function PrivacyPage() {
                 { name: 'GitHub, and a dozen public profile sites', what: 'a username, to see where it is in use' },
                 { name: 'maclookup.app', what: 'a hardware (MAC) address, for its maker' },
                 { name: 'mempool.space, Blockscout, the public Solana network, CoinGecko', what: 'a wallet address, and prices to value it' },
+              ]} />
+
+            <Flow icon={<TrendingUp className="h-4 w-4" />} title="Watching markets"
+              summary={<>
+                The Markets panel reads prices from public market and exchange services, through our server. Those services
+                see the symbols and exchanges asked for, not who you are.
+              </>}
+              services={[
+                { name: 'Yahoo Finance', what: 'the tickers in the market monitor, for prices, a month of history and the day’s move' },
+                { name: 'Coinbase, Kraken, Bitstamp, KuCoin, MEXC and HTX', what: 'BTC and ETH spot prices from each exchange’s public API, for the Crypto Exchanges view and its quoted times' },
               ]} />
 
             <Flow icon={<Camera className="h-4 w-4" />} title="Watching cameras and live alerts"
