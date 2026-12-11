@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp, isRateLimited, safeFetch } from '@/lib/ssrf-guard';
 import { API_SOURCE_LIMIT } from '@/lib/source-catalog';
+import { joinFaaAirportEvents } from '@/lib/faa-airport-status';
 
 /**
  * OSIRIS — a public API as a map layer.
@@ -97,6 +98,30 @@ function geometryOf(item: Record<string, unknown>): Geometry | null {
     const x = asNumber(geo.x);
     const y = asNumber(geo.y);
     if (x !== null && y !== null && inRange(y, x)) return { type: 'Point', coordinates: [x, y] };
+  }
+
+  // Aviation weather areas: a ring of {lat, lon} vertices, not a GeoJSON shape.
+  const coords = item.coords;
+  if (Array.isArray(coords) && coords.length >= 2) {
+    const ring: Array<[number, number]> = [];
+    for (const point of coords) {
+      if (!point || typeof point !== 'object' || Array.isArray(point)) { ring.length = 0; break; }
+      const p = point as Record<string, unknown>;
+      const lat = asNumber(p.lat);
+      const lng = asNumber(p.lon ?? p.lng);
+      if (lat === null || lng === null || !inRange(lat, lng)) { ring.length = 0; break; }
+      ring.push([lng, lat]);
+    }
+    if (ring.length >= 2) {
+      const kind = String(item.geometryType ?? item.geom ?? '').toUpperCase();
+      if (kind === 'LINE') return { type: 'LineString', coordinates: ring };
+      if (ring.length >= 3) {
+        const first = ring[0];
+        const last = ring[ring.length - 1];
+        if (first[0] !== last[0] || first[1] !== last[1]) ring.push(first);
+        return { type: 'Polygon', coordinates: [ring] };
+      }
+    }
   }
 
   const pairs: Array<[string, string]> = [
@@ -263,7 +288,7 @@ export async function GET(request: NextRequest) {
       return fail(422, 'The source did not answer JSON.');
     }
 
-    const geojson = toGeoJson(data);
+    const geojson = toGeoJson(joinFaaAirportEvents(data));
     if (!geojson) return fail(422, 'No points with latitude and longitude were found in the answer.');
 
     return NextResponse.json(

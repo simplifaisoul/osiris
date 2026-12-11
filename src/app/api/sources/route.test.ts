@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, toGeoJson } from './route';
+import { joinFaaAirportEvents } from '@/lib/faa-airport-status';
 
 const get = (query: string) => GET(new NextRequest(`http://localhost/api/sources${query}`));
 
@@ -50,10 +51,63 @@ describe('turning a JSON answer into points', () => {
     expect(out?.features[0].geometry).toEqual({ type: 'Point', coordinates: [-0.12, 51.5] });
   });
 
+  it('turns an aviation area of {lat, lon} vertices into a polygon', () => {
+    const out = toGeoJson([{
+      hazard: 'VA',
+      geom: 'AREA',
+      coords: [{ lat: 1, lon: 2 }, { lat: 1, lon: 3 }, { lat: 2, lon: 3 }, { lat: 1, lon: 2 }],
+    }]);
+    expect(out?.features[0].geometry).toEqual({
+      type: 'Polygon',
+      coordinates: [[[2, 1], [3, 1], [3, 2], [2, 1]]],
+    });
+    expect(out?.features[0].properties.hazard).toBe('VA');
+  });
+
+  it('keeps an aviation line open', () => {
+    const out = toGeoJson([{
+      geometryType: 'LINE',
+      coords: [{ lat: '1', lon: '2' }, { lat: '2', lon: '3' }],
+    }]);
+    expect(out?.features[0].geometry).toEqual({
+      type: 'LineString',
+      coordinates: [[2, 1], [3, 2]],
+    });
+  });
+
   it('answers null when there are no points to draw', () => {
     expect(toGeoJson({ results: [{ name: 'no place' }] })).toBeNull();
     expect(toGeoJson('not JSON at all')).toBeNull();
     expect(toGeoJson(null)).toBeNull();
+  });
+});
+
+describe('FAA airport events', () => {
+  it('joins an event to the airport table for coordinates', () => {
+    const out = toGeoJson(joinFaaAirportEvents([{
+      airportId: 'EWR',
+      groundDelay: { avgDelay: '45' },
+      latitude: '0',
+      longitude: '0',
+    }]));
+    expect(out?.features[0].geometry).toEqual({ type: 'Point', coordinates: [-74.1745, 40.6895] });
+    expect(out?.features[0].properties.status).toBe('Ground delay · 45 min');
+  });
+
+  it('keeps the FAA position for an airport outside the table', () => {
+    const out = toGeoJson(joinFaaAirportEvents([{
+      airportId: 'ZZZ',
+      freeForm: { text: 'Runway closed' },
+      latitude: '10',
+      longitude: '20',
+    }]));
+    expect(out?.features[0].geometry).toEqual({ type: 'Point', coordinates: [20, 10] });
+    expect(out?.features[0].properties.notice).toBe('Runway closed');
+  });
+
+  it('leaves another list alone', () => {
+    const list = [{ lat: 1, lon: 2 }];
+    expect(joinFaaAirportEvents(list)).toBe(list);
   });
 });
 
