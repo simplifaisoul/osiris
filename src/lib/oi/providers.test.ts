@@ -105,9 +105,32 @@ describe('createChat', () => {
     expect(calls[1].body.reasoning_effort).toBeUndefined();
   });
 
+  it('asks DeepSeek for an answer without thinking, so the thinking cannot use up the tokens', async () => {
+    // DeepSeek's models think by default: the reasoning comes back in reasoning_content and, once it
+    // has spent max_tokens, content is empty.
+    const deepseek = () => vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      return body.thinking?.type === 'disabled'
+        ? openaiReply('{"ok":true}')
+        : jsonRes({ choices: [{ message: { content: '', reasoning_content: 'Let me think about the actors…' }, finish_reason: 'length' }] });
+    }) as unknown as typeof fetch;
+    for (const model of ['deepseek-flash', 'deepseek-v4-pro']) {
+      expect((await createChat('deepseek', KEY, model, deepseek())(REQ)).text).toBe('{"ok":true}');
+    }
+    const { f, calls } = fakeFetch(openaiReply('ok'));
+    await createChat('groq', KEY, 'llama-3.3-70b-versatile', f)(REQ);
+    expect(calls[0].body.thinking).toBeUndefined();
+  }, 15_000);
+
+  it('offers the DeepSeek models the API serves', () => {
+    const deepseek = PROVIDERS.find(p => p.id === 'deepseek')!;
+    expect(deepseek.defaultModel).toBe('deepseek-flash');
+    expect(deepseek.suggested).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
+  });
+
   it('retries once when the provider is busy', async () => {
     const { f, calls } = fakeFetch(jsonRes({ error: { message: 'slow down' } }, 429, { 'retry-after': '0' }), openaiReply('ok'));
-    expect((await createChat('deepseek', KEY, 'deepseek-chat', f)(REQ)).text).toBe('ok');
+    expect((await createChat('deepseek', KEY, 'deepseek-flash', f)(REQ)).text).toBe('ok');
     expect(calls).toHaveLength(2);
   }, 10_000);
 

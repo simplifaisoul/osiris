@@ -67,7 +67,7 @@ const DEFS: ProviderDef[] = ([
   {
     id: 'deepseek', name: 'DeepSeek', wire: 'openai', base: 'https://api.deepseek.com',
     keyUrl: 'https://platform.deepseek.com/api_keys', keyHint: 'sk-…',
-    defaultModel: 'deepseek-chat', suggested: ['deepseek-chat', 'deepseek-reasoner'], concurrency: 4,
+    defaultModel: 'deepseek-flash', suggested: ['deepseek-flash', 'deepseek-v4-pro'], concurrency: 4,
   },
   {
     id: 'xai', name: 'xAI Grok', wire: 'openai', base: 'https://api.x.ai/v1',
@@ -332,6 +332,8 @@ function buildRequest(def: ProviderDef, key: string, model: string, req: ChatReq
         ...(req.temperature !== undefined && !r.temperature && !reasoning ? { temperature: req.temperature } : {}),
         // A panel turn needs a considered answer, not a long deliberation: low effort keeps a run to minutes.
         ...(reasoning && !r.effort ? { reasoning_effort: 'low' } : {}),
+        // DeepSeek's models think by default, and the thinking spends max_tokens: a long one leaves the answer empty.
+        ...(def.id === 'deepseek' ? { thinking: { type: 'disabled' } } : {}),
         ...(req.json && !r.json ? { response_format: { type: 'json_object' } } : {}),
       }),
     },
