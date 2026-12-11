@@ -18,7 +18,7 @@ import { arrivalBeacons } from '@/lib/malware-intel';
 import { ALERT_KINDS, timeAgo, type AlertKind } from '@/lib/alert-digest';
 import {
   ago, CAMEO_ROOTS, compactNumber, compassPoint, countryName, esc, fireConfidence, firmsSatellite, firmsTime,
-  formatDuration, formatUtc, hostOf, magnitudeClass, placeName, popupCard, quakePlace, relativeTime, safeUrl, splitFigure, swapCard,
+  apiFeatureCard, formatDuration, formatUtc, hostOf, magnitudeClass, placeName, popupCard, quakePlace, relativeTime, safeUrl, splitFigure, swapCard,
   titleCase, toTime, toneWord, wireCards, type Fact, type Stat, type Tone,
 } from '@/lib/map-popup';
 import { MMI_COLORS, SCENE_COLOR, SCENE_LABEL, beachballDataUrl, faultType, mmiRoman, mmiWord, quakeVisual, sequenceChart, weatherScene, weatherVisual, type WeatherScene } from '@/lib/popup-visuals';
@@ -60,7 +60,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
  * vehicles defer to these, and to nothing else: the basemap, the night shade
  * and other fills are not click targets.
  */
-const CLICKABLE_LAYERS: ReadonlySet<string> = new Set(['conflict-icons','cctv-dots','eq-circles','fires-heat',
+const CLICKABLE_LAYERS = new Set<string>(['conflict-icons','cctv-dots','eq-circles','fires-heat',
   'gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots',
   'balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots',
   'sdk-sea','sdk-air','sdk-intel','malware-dots','cyber-heads','gdelt-events-dots',
@@ -3634,12 +3634,14 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         if (map.getLayer(`${sourceId}-line`)) map.removeLayer(`${sourceId}-line`);
         if (map.getLayer(`${sourceId}-circle`)) map.removeLayer(`${sourceId}-circle`);
         if (map.getSource(sourceId)) map.removeSource(sourceId);
+        ['fill', 'line', 'circle'].forEach(kind => CLICKABLE_LAYERS.delete(`${sourceId}-${kind}`));
       }
     });
     prevArcgisLayersRef.current = currentIds;
 
     currentLayers.forEach(layer => {
       const sourceId = `arcgis-${layer.id}`;
+      ['fill', 'line', 'circle'].forEach(kind => CLICKABLE_LAYERS.add(`${sourceId}-${kind}`));
       const c = layer.color || '#D4AF37';
       const o = layer.opacity ?? 0.8;
       if (!map.getSource(sourceId)) {
@@ -3672,6 +3674,46 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         }
       }
     });
+  }, [mapReady, arcgisLayers]);
+
+  // ── IMPORTED FEATURE CARD ──
+  // A click on an imported dot says what it is. Feeds arrive with their own
+  // field names, so apiFeatureCard reads the name and a few useful details
+  // from the properties. One handler for every imported layer also avoids a
+  // duplicate handler each time a layer is re-imported.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    const map = mapRef.current;
+    const layers = arcgisLayers || [];
+    if (!layers.length) return;
+    const byLayerId = new Map(layers.map(layer => [layer.id, layer]));
+
+    const onClick = (e: maplibregl.MapMouseEvent) => {
+      const rendered = layers.flatMap(layer => {
+        const base = `arcgis-${layer.id}`;
+        return [`${base}-circle`, `${base}-line`, `${base}-fill`].filter(id => map.getLayer(id));
+      });
+      if (!rendered.length) return;
+      const feature = map.queryRenderedFeatures(e.point, { layers: rendered })[0];
+      if (!feature) return;
+      const layerId = String(feature.layer.id).replace(/^arcgis-/, '').replace(/-(?:circle|line|fill)$/, '');
+      const layer = byLayerId.get(layerId);
+      if (!layer) return;
+      const coords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+      popupRef.current?.remove();
+      popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '420px', offset: 14, focusAfterOpen: false })
+        .setLngLat(coords)
+        .setHTML(apiFeatureCard({
+          layerTitle: layer.title,
+          accent: layer.color || '#D4AF37',
+          properties: feature.properties as Record<string, unknown>,
+          coords,
+        }))
+        .addTo(map);
+    };
+
+    map.on('click', onClick);
+    return () => { map.off('click', onClick); };
   }, [mapReady, arcgisLayers]);
 
   // ── LIDAR TERRAIN (ArcGIS panel) ──
