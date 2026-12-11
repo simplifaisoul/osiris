@@ -1,5 +1,6 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from 'maplibre-gl';
 import { createTileMesh, EXTENT } from 'maplibre-gl';
+import './cctv-icon'; // for its effect: the camera icon on the CCTV layer
 import {
   CLOUD_BASE_M, CLOUD_RELIEF_M, CLOUDS_MAX_ZOOM, PAD, PADDED, TILE,
   cloudLift, cloudOpacity, shadowOffset, type CloudImage, type Tile,

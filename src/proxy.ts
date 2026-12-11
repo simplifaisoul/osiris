@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest, NextFetchEvent } from 'next/server';
 
-export function middleware(request: NextRequest, event: NextFetchEvent) {
+/* This is Next 16's `proxy` (formerly `middleware`). Unlike middleware it runs
+   on the Node.js runtime, not the Edge runtime, which Vercel services do not
+   support ("Edge Runtime is not supported in services"). */
+export function proxy(request: NextRequest, event: NextFetchEvent) {
   const url = request.nextUrl.pathname;
   
   const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '127.0.0.1';

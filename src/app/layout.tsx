@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import ErrorBoundary from '@/components/ErrorBoundary';
+import SpaceBackdrop from '@/components/SpaceBackdrop';
 import "./globals.css";
 
 const SITE_URL = "https://osirisai.live";
@@ -198,6 +199,7 @@ export default function RootLayout({
 
       </head>
       <body className="antialiased">
+        <SpaceBackdrop />
         <ErrorBoundary name="OSIRIS Core">
           {children}
         </ErrorBoundary>
