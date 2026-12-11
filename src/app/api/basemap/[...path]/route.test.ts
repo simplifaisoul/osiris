@@ -65,9 +65,27 @@ describe('GET /api/basemap with a tile server', () => {
     expect(style.sprite).toBe('http://localhost:3000/api/basemap/sprite');
   });
 
-  it('ignores forwarded host and scheme headers, which could poison the cached style', async () => {
-    const style = await (await get('style', { host: 'www.osirisai.live', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'http' })).json();
+  it('ignores forwarded host, scheme and Referer on a public host, which could poison the cached style', async () => {
+    const style = await (await get('style', { host: 'www.osirisai.live', 'x-forwarded-host': 'evil.example', 'x-forwarded-proto': 'http', referer: 'https://evil.example/' })).json();
     expect(style.sprite).toBe('https://www.osirisai.live/api/basemap/sprite');
+  });
+
+  it('uses the forwarded host when a proxy reaches the app on a private address', async () => {
+    const style = await (await get('style', { host: '10.90.111.36:3000', 'x-forwarded-host': 'preview.example' })).json();
+    expect(style.sources.protomaps.tiles).toEqual(['https://preview.example/api/basemap/tiles/protomaps-20261125/{z}/{x}/{y}']);
+    expect(style.sprite).toBe('https://preview.example/api/basemap/sprite');
+    expect(style.glyphs).toBe('https://preview.example/api/basemap/fonts/{fontstack}/{range}');
+  });
+
+  it('uses the page origin from Referer when the proxy sends no public host', async () => {
+    const style = await (await get('style', { host: '10.90.111.36:3000', referer: 'https://preview.example/?layers=cctv' })).json();
+    expect(style.sources.protomaps.tiles).toEqual(['https://preview.example/api/basemap/tiles/protomaps-20261125/{z}/{x}/{y}']);
+    expect(style.sprite).toBe('https://preview.example/api/basemap/sprite');
+  });
+
+  it('does not trust a private forwarded host or Referer', async () => {
+    const style = await (await get('style', { host: '10.90.111.36:3000', 'x-forwarded-host': '192.168.1.10:8080', referer: 'http://10.0.0.5:3000/' })).json();
+    expect(style.sprite).toBe('https://10.90.111.36:3000/api/basemap/sprite');
   });
 
   it('relays a tile and lets it be cached for a year', async () => {

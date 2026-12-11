@@ -29,6 +29,8 @@ const YEAR = 'public, max-age=31536000, immutable';
 const MONTH = 'public, max-age=2592000';
 const SHORT = 'public, max-age=60';
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+/** Addresses only a proxy or this machine can reach: the public origin has to come from a proxy header. */
+const PRIVATE_HOST = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?$/i;
 const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
@@ -36,9 +38,25 @@ const SPRITE = /^sprite(@2x)?\.(json|png)$/;
 /** The stack the public font source serves in place of Noto Sans Bold alone. */
 const BOLD_FALLBACK = 'Open Sans Bold,Noto Sans Bold';
 
-/** This site's address as visitors see it. Only Host is read: Cloudflare sets it, and a forwarded header could be forged into the cached style. */
+/** The public origin in a browser's Referer; null when absent or not public. */
+function refererOrigin(req: Request): string | null {
+  try {
+    const url = new URL(req.headers.get('referer') ?? '');
+    return /^https?:$/.test(url.protocol) && HOST.test(url.host) && !PRIVATE_HOST.test(url.host) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This site's address as visitors see it. A proxy that reaches this app on a private address passes the visitor's host in x-forwarded-host, or only in the page's Referer, so a preview or a container router gets public URLs. A public Host keeps those headers untrusted: they could be forged into the cached style. */
 function publicOrigin(req: Request): string {
   const host = req.headers.get('host') ?? '';
+  if (PRIVATE_HOST.test(host)) {
+    const forwarded = (req.headers.get('x-forwarded-host') ?? '').split(',')[0].trim();
+    if (HOST.test(forwarded) && !PRIVATE_HOST.test(forwarded)) return `https://${forwarded}`;
+    const referer = refererOrigin(req);
+    if (referer) return referer;
+  }
   if (LOCAL_HOST.test(host)) return `http://${host}`;
   return `https://${HOST.test(host) ? host : 'osirisai.live'}`;
 }
