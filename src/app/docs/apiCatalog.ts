@@ -342,6 +342,16 @@ export const API_GROUPS: ApiGroup[] = [
         returns: ['…feature collection'],
       },
       {
+        path: '/api/sources',
+        method: 'GET',
+        summary: 'Reads any public JSON or GeoJSON URL as map points.',
+        params: [
+          { name: 'url', required: true, desc: 'Public http(s) address of a JSON or GeoJSON document.', example: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson' },
+        ],
+        returns: ['geojson', 'count', 'url'],
+        notes: 'GeoJSON is kept as it is. A JSON array, or a list under features/results/data/items/…, becomes points from `lat`/`lng`, `latitude`/`longitude`, `y`/`x`, `location.*`, `latlng`, or a GeoJSON `[lng, lat]` pair. Private addresses are refused, answers are capped at 8 MB and 5,000 features, and callers are limited to 30 requests a minute.',
+      },
+      {
         path: '/api/proxy-tiles',
         method: 'GET',
         summary: 'Same-origin raster tile proxy for basemaps that block cross-origin reads.',
