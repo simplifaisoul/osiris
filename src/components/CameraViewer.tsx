@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, PlayCircle } from 'lucide-react';
+import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, Minimize2, Expand, Shrink, PlayCircle } from 'lucide-react';
 import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
 import { registerVideo, showLook } from '@/lib/vision/store';
@@ -47,11 +47,22 @@ export interface CameraCardProps {
   fullscreen: boolean;
   onFullscreen?: () => void;
   /** A tile on the camera wall: its place there, shown on its header and its marker, and word of when its picture is up. */
-  tile?: { slot: number; onReady?: (ready: boolean) => void };
+  tile?: {
+    slot: number;
+    onReady?: (ready: boolean) => void;
+    /** In the spotlight, or (`side`) beside another camera in it: a side tile keeps its picture and leaves its report to the spotlight. */
+    spotlit?: boolean;
+    side?: boolean;
+    onSpotlight?: () => void;
+  };
+  /** A thumbnail on the minimized wall: the live picture alone. */
+  mini?: boolean;
+  /** In place of the fullscreen button on a lone camera's header: the wall's view switch. */
+  controls?: ReactNode;
 }
 
 /** A camera: its picture, its analysis, and its controls. Positioned by whoever holds it. */
-export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen, tile }: CameraCardProps) {
+export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen, tile, mini = false, controls }: CameraCardProps) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -240,7 +251,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
               backgroundSize: '20px 20px'
             }} />
 
-            {tile ? (
+            {mini ? null : tile ? (
               /* A tile's header: its number on the wall, the camera, and its own controls. */
               <div className="flex items-center gap-2 px-2 py-1.5 border-b border-[var(--border-primary)] bg-black/60 relative z-10">
                 <span className="flex-shrink-0 min-w-4 h-4 px-1 flex items-center justify-center text-[9px] font-mono font-bold text-black bg-[var(--gold-primary)]">{tile.slot}</span>
@@ -257,6 +268,13 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
                   {camera.lat && camera.lng && (
                     <button onClick={() => onLocate?.(camera.lat, camera.lng)} className="p-1 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--gold-primary)]/20 hover:border-[var(--gold-primary)] transition-all" title="Fly to location">
                       <MapPin className="w-2.5 h-2.5 text-[var(--text-secondary)]" />
+                    </button>
+                  )}
+                  {tile.onSpotlight && (
+                    <button onClick={tile.onSpotlight} aria-pressed={!!tile.spotlit} aria-label={tile.spotlit ? 'Back to the grid' : `Show ${camera.name ?? 'this camera'} large`}
+                      className={`hidden md:block p-1 rounded-sm border transition-all ${tile.spotlit ? 'bg-[var(--gold-primary)]/20 border-[var(--gold-primary)]' : 'bg-white/5 border-white/10 hover:bg-[var(--gold-primary)]/20 hover:border-[var(--gold-primary)]'}`}
+                      title={tile.spotlit ? 'Back to the grid' : 'Show this camera large'}>
+                      {tile.spotlit ? <Shrink className="w-2.5 h-2.5 text-[var(--gold-primary)]" /> : <Expand className="w-2.5 h-2.5 text-[var(--text-secondary)]" />}
                     </button>
                   )}
                   <button onClick={onClose} aria-label={`Close ${camera.name ?? 'camera'}`} className="p-1 rounded-sm bg-red-900/30 border border-red-500/30 hover:bg-red-500/30 hover:border-red-500 transition-all" title="Close this camera">
@@ -308,10 +326,14 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
                       <MapPin className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--gold-primary)]" />
                     </button>
                   )}
-                  <button onClick={onFullscreen} className="hidden md:block p-1.5 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--text-primary)]/20 hover:border-[var(--text-primary)] transition-all" title="Toggle fullscreen">
-                    <Maximize2 className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
-                  </button>
-                  <button onClick={onClose} className="p-1.5 rounded-sm bg-red-900/30 border border-red-500/30 hover:bg-red-500/30 hover:border-red-500 transition-all ml-2">
+                  {controls ?? (
+                    <button onClick={onFullscreen} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} className="hidden md:block p-1.5 rounded-sm bg-white/5 border border-white/10 hover:bg-[var(--text-primary)]/20 hover:border-[var(--text-primary)] transition-all" title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
+                      {fullscreen
+                        ? <Minimize2 className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
+                        : <Maximize2 className="w-3 h-3 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />}
+                    </button>
+                  )}
+                  <button onClick={onClose} aria-label="Close camera" title="Close camera" className="p-1.5 rounded-sm bg-red-900/30 border border-red-500/30 hover:bg-red-500/30 hover:border-red-500 transition-all ml-2">
                     <X className="w-4 h-4 md:w-3 md:h-3 text-red-400 hover:text-red-200" />
                   </button>
                 </div>
@@ -320,7 +342,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
             )}
 
           {/* Camera Feed */}
-          <div className={`relative bg-[#020202] ${fullscreen ? 'flex-1 min-h-0 overflow-hidden' : tile ? 'aspect-video' : 'aspect-video max-h-[35vh] md:max-h-none'}`}>
+          <div className={`@container relative bg-[#020202] ${fullscreen ? 'flex-1 min-h-0 overflow-hidden' : tile ? 'aspect-video' : 'aspect-video max-h-[35vh] md:max-h-none'}`}>
             {/* Tactical CRT Overlay */}
             <div className="absolute inset-0 pointer-events-none z-20" style={{
               backgroundImage: 'repeating-linear-gradient(0deg, transparent, transparent 1px, rgba(255,255,255,0.02) 2px, rgba(255,255,255,0.02) 2px)',
@@ -331,13 +353,20 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
             {loading && !error && !externalOnly && (
               <div className="absolute inset-0 flex items-center justify-center bg-black/90 z-30 backdrop-blur-sm">
                 <div className="text-center">
-                  <div className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3" style={{ borderColor: 'var(--gold-dim)', borderTopColor: 'transparent' }} />
-                  <span className="text-[10px] font-mono tracking-[0.25em]" style={{ color: 'var(--gold-primary)' }}>DECRYPTING FEED...</span>
+                  <div className={`${mini ? 'w-4 h-4' : 'w-6 h-6 mb-3'} border-2 border-t-transparent rounded-full animate-spin mx-auto`} style={{ borderColor: 'var(--gold-dim)', borderTopColor: 'transparent' }} />
+                  {!mini && <span className="text-[10px] font-mono tracking-[0.25em]" style={{ color: 'var(--gold-primary)' }}>DECRYPTING FEED...</span>}
                 </div>
               </div>
             )}
 
-            {view === 'resolving' ? (
+            {mini && view !== 'inline' ? (
+              /* A thumbnail has no room for the panels below: its state in a word. */
+              <div className="absolute inset-0 flex items-center justify-center bg-black/90 z-30 text-[8px] font-mono tracking-[0.2em] text-[var(--text-muted)]">
+                {view === 'resolving' ? 'CONNECTING' : view === 'offline' ? 'OFFLINE' : 'EXTERNAL'}
+              </div>
+            ) : mini && error ? (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/90 z-30 text-[8px] font-mono tracking-[0.2em] text-red-400">UNAVAILABLE</div>
+            ) : view === 'resolving' ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 z-30 backdrop-blur-sm p-4 text-center">
                 <div className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mb-3" style={{ borderColor: 'var(--gold-dim)', borderTopColor: 'transparent' }} />
                 <p className="text-[11px] font-mono uppercase tracking-widest" style={{ color: 'var(--gold-primary)' }}>ACQUIRING UPLINK</p>
@@ -420,20 +449,21 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
             ) : null}
 
             {/* Built-in analysis: counted on the reader's device, and what OI Assist sees. */}
-            <CameraVision camera={camera} fit={fullscreen ? 'contain' : 'cover'} ready={ready} />
+            <CameraVision camera={camera} fit={fullscreen ? 'contain' : 'cover'} ready={ready} mini={mini} />
 
             {/* Live indicator */}
-            {!error && !loading && !externalOnly && (
-              <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/80 border border-[var(--gold-primary)]/50 px-2 py-1 shadow-[0_0_10px_rgba(0,0,0,0.8)]">
+            {!mini && !error && !loading && !externalOnly && (
+              /* On a narrow tile, such as a phone's wall, the dot alone. */
+              <div className="absolute top-1.5 left-1.5 @[240px]:top-3 @[240px]:left-3 flex items-center gap-2 bg-black/80 border border-[var(--gold-primary)]/50 p-1 @[240px]:px-2 @[240px]:py-1 shadow-[0_0_10px_rgba(0,0,0,0.8)]">
                 <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse shadow-[0_0_8px_#ef4444]" />
-                <span className="text-[9px] font-mono text-white tracking-[0.2em]">
+                <span className="hidden @[240px]:inline text-[9px] font-mono text-white tracking-[0.2em]">
                   {watchLiveUrl ? 'SNAPSHOT' : streamType === 'jpg' ? 'LIVE SAT-LINK' : 'LIVE FEED'}
                 </span>
               </div>
             )}
 
             {/* Live video is on the operator's own page; this is the way to it. */}
-            {watchLiveUrl && !error && !externalOnly && (
+            {!mini && watchLiveUrl && !error && !externalOnly && (
               <a
                 href={watchLiveUrl}
                 target="_blank"
@@ -449,16 +479,16 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
             )}
 
             {/* Tactical Crosshairs */}
-            <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
+            {!mini && <div className="absolute inset-0 pointer-events-none z-10 flex items-center justify-center">
               <div className="w-[80%] h-[1px] bg-white/5 absolute top-1/2 -translate-y-1/2" />
               <div className="h-[80%] w-[1px] bg-white/5 absolute left-1/2 -translate-x-1/2" />
               <div className="w-16 h-16 border border-white/10 rounded-full" />
               <div className="w-1 h-1 bg-[var(--gold-primary)]/50 absolute" />
-            </div>
+            </div>}
           </div>
 
           {/* What AI Analyze found, below the picture so that it covers none of it. */}
-          <VisionReport camera={camera} compact={!!tile} />
+          {!mini && !tile?.side && <VisionReport camera={camera} compact={!!tile} />}
 
           {/* Advanced Tactical Footer */}
           {!tile && <div className="bg-black border-t border-[var(--border-primary)] relative z-10">

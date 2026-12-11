@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addToWall, wallColumns, wallTotals, WALL_MAX } from './camera-wall';
+import { addToWall, spotlightGrid, wallColumns, wallTotals, WALL_MAX } from './camera-wall';
 import type { Look } from './vision/store';
 import type { FrameAnalysis } from './vision/analysis';
 
@@ -34,6 +34,15 @@ describe('the camera wall', () => {
 
   it('sits its tiles in up to four columns', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 8].map(wallColumns)).toEqual([1, 2, 2, 2, 3, 3, 4, 4]);
+  });
+
+  it('puts one camera in the spotlight with the others stacked beside it', () => {
+    // Two: the other alone beside it.
+    expect(spotlightGrid(2)).toEqual({ columns: 'minmax(0,3fr) repeat(1,minmax(0,1fr))', rows: 'repeat(1,minmax(0,1fr))' });
+    // Five: four others in one column.
+    expect(spotlightGrid(5).rows).toBe('repeat(4,minmax(0,1fr))');
+    // Eight: seven others in two columns of four rows.
+    expect(spotlightGrid(8)).toEqual({ columns: 'minmax(0,3fr) repeat(2,minmax(0,1fr))', rows: 'repeat(4,minmax(0,1fr))' });
   });
 });
 
