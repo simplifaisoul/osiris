@@ -46,6 +46,7 @@ import { pickLandingCity } from '@/lib/landing-cities';
 import { placeAt, searchPlaces } from '@/lib/geosearch';
 import { diffSweep, appendEvents, type WatchBaseline, type WatchEvent } from '@/lib/watch';
 import { STORAGE_KEY, serializeShapes, deserializeShapes, shapesToGeoJSON, downloadFile } from '@/lib/aoi-export';
+import { loadSavedApiSources, saveApiSources } from '@/lib/api-sources';
 const TokenPanel = dynamic(() => import('@/components/TokenPanel'));
 import SupportMenu from '@/components/SupportMenu';
 import { useOi } from '@/lib/oi/client';
@@ -383,6 +384,43 @@ export default function Dashboard() {
   const [showRemote, setShowRemote] = useState(false);
   const [showArcGIS, setShowArcGIS] = useState(false);
   const [arcgisLayers, setArcgisLayers] = useState<Array<{ id: string; title: string; url: string; geojson: any; color: string; visible: boolean; opacity: number }>>([]);
+
+  // ── Saved API feeds ── A reader should not have to type the same address
+  // after every reload. The list lives in this browser; each feed is asked for
+  // fresh data on load, so the map shows the current answer. A feed that does
+  // not answer stays saved and is tried again on the next load.
+  const [apiSourcesReady, setApiSourcesReady] = useState(false);
+  useEffect(() => {
+    const saved = loadSavedApiSources();
+    if (!saved.length) { setApiSourcesReady(true); return; }
+    let cancelled = false;
+    Promise.all(saved.map(async (source) => {
+      let geojson: any = { type: 'FeatureCollection', features: [] };
+      try {
+        const res = await fetch(`/api/sources?url=${encodeURIComponent(source.url)}`);
+        const body = res.ok ? await res.json() : null;
+        if (Array.isArray(body?.geojson?.features) && body.geojson.features.length) {
+          geojson = body.geojson;
+        }
+      } catch { /* the row stays saved; the next load tries again */ }
+      return { ...source, geojson };
+    })).then((restored) => {
+      if (cancelled) return;
+      setArcgisLayers(prev => {
+        const have = new Set(prev.map(l => l.id));
+        return [...prev, ...restored.filter(l => !have.has(l.id))];
+      });
+      setApiSourcesReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!apiSourcesReady) return;
+    saveApiSources(arcgisLayers
+      .filter(l => l.id.startsWith('api-'))
+      .map(({ id, title, url, color, visible, opacity }) => ({ id, title, url, color, visible, opacity })));
+  }, [arcgisLayers, apiSourcesReady]);
   /* What Live Transit can see right now, for its row in the layer panel. */
   const [transitStatus, setTransitStatus] = useState<TransitStatus | null>(null);
   const layerLiveStatus = useMemo(() => (transitStatus ? { transit: transitStatus.text } : undefined), [transitStatus]);

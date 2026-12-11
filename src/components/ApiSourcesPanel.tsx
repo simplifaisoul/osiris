@@ -12,7 +12,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { SOURCE_PRESETS } from '@/lib/source-catalog';
+import { API_SOURCE_LIMIT, SOURCE_PRESETS } from '@/lib/source-catalog';
 
 /**
  * Any public API as a map layer.
@@ -84,6 +84,12 @@ export default function ApiSourcesPanel({
         return;
       }
 
+      const id = source.id ? `api-${source.id}` : `api-${hashOf(source.url)}`;
+      if (!apiLayers.some(layer => layer.id === id) && apiLayers.length >= API_SOURCE_LIMIT) {
+        setError(`The map saves up to ${API_SOURCE_LIMIT} feeds. Remove one to add another.`);
+        return;
+      }
+
       setBusy(source.id ?? 'custom');
       setError('');
       try {
@@ -93,7 +99,7 @@ export default function ApiSourcesPanel({
         if (!featureCount(body?.geojson)) throw new Error('The source returned no points.');
 
         onImportLayer({
-          id: source.id ? `api-${source.id}` : `api-${hashOf(source.url)}`,
+          id,
           title: source.name.trim() || new URL(source.url).hostname,
           url: source.url,
           geojson: body.geojson,

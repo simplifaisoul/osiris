@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp, isRateLimited, safeFetch } from '@/lib/ssrf-guard';
+import { API_SOURCE_LIMIT } from '@/lib/source-catalog';
 
 /**
  * OSIRIS — a public API as a map layer.
@@ -238,7 +239,7 @@ export async function GET(request: NextRequest) {
   if (target.username || target.password) {
     return fail(400, 'The address must not carry a user name or password.');
   }
-  if (isRateLimited(getClientIp(request), 30)) {
+  if (isRateLimited(getClientIp(request), API_SOURCE_LIMIT)) {
     return fail(429, 'Rate limit exceeded. Try again in a minute.');
   }
 

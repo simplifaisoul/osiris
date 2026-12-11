@@ -7,6 +7,13 @@
  * JSON or GeoJSON address, so this list is a starting point rather than the
  * limit.
  */
+/**
+ * The most feeds one browser saves, and the most /api/sources calls the route
+ * allows a minute. One page load asks for every saved feed, so these two
+ * numbers must stay the same: raise both, or neither.
+ */
+export const API_SOURCE_LIMIT = 30;
+
 export interface SourcePreset {
   id: string;
   name: string;
