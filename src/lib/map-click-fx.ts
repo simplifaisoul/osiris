@@ -214,7 +214,7 @@ export function startQuakeFx(
       layout: {
         'symbol-placement': 'line', 'symbol-spacing': 260,
         'text-field': ['match', ['to-number', ['get', 'value']], ...ROMAN.flatMap((r, i) => (i ? [i, r] : [])), ''] as any,
-        'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-keep-upright': true,
+        'text-font': ['Open Sans Bold', 'Noto Sans Bold'], 'text-size': 11, 'text-keep-upright': true,
       },
       paint: {
         'text-color': ['interpolate', ['linear'], ['to-number', ['get', 'value']], ...MMI_COLORS.flat()] as any,
