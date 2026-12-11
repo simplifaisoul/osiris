@@ -104,6 +104,16 @@ describe('GET /api/basemap with a tile server', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('falls back to a served stack on the tile server too', async () => {
+    const fetchMock = vi.fn(async (url: string) => String(url).includes('/font/Noto%20Sans%20Bold/')
+      ? new Response(null, { status: 404 })
+      : new Response('glyphs'));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await get(`fonts/${encodeURIComponent('Noto Sans Bold')}/0-255`);
+    expect(res.status).toBe(200);
+    expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toBe(`${SERVER}/font/Open%20Sans%20Bold%2CNoto%20Sans%20Bold/0-255`);
+  });
+
   it('asks for a font stack with its fonts merged in order', async () => {
     const fetchMock = vi.fn(async () => new Response('glyphs'));
     vi.stubGlobal('fetch', fetchMock);
@@ -160,6 +170,28 @@ describe('GET /api/basemap with public upstreams and no tile server', () => {
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe('https://fonts.example/Montserrat%20Medium/0-255.pbf');
     expect((await get('sprite@2x.png')).status).toBe(200);
     expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toBe('https://sprites.example/dark@2x.png');
+  });
+
+  it('falls back to a served stack when a style asks for Noto Sans Bold alone', async () => {
+    const fetchMock = vi.fn(async (url: string) => String(url).includes('/Noto%20Sans%20Bold/')
+      ? new Response(null, { status: 404 })
+      : new Response('glyphs'));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await get(`fonts/${encodeURIComponent('Noto Sans Bold')}/0-255`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('glyphs');
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual([
+      'https://fonts.example/Noto%20Sans%20Bold/0-255.pbf',
+      'https://fonts.example/Open%20Sans%20Bold%2CNoto%20Sans%20Bold/0-255.pbf',
+    ]);
+  });
+
+  it('does not retry another stack the source does not serve', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await get(`fonts/${encodeURIComponent('Noto Sans Regular')}/0-255`);
+    expect(res.status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('names the missing public setting when a font has no source', async () => {

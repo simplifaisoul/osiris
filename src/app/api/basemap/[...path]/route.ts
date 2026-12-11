@@ -33,6 +33,8 @@ const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
 const SPRITE = /^sprite(@2x)?\.(json|png)$/;
+/** The stack the public font source serves in place of Noto Sans Bold alone. */
+const BOLD_FALLBACK = 'Open Sans Bold,Noto Sans Bold';
 
 /** This site's address as visitors see it. Only Host is read: Cloudflare sets it, and a forwarded header could be forged into the cached style. */
 function publicOrigin(req: Request): string {
@@ -152,10 +154,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     const m = /^(\d{1,5})-(\d{1,5})$/.exec(range);
     if (!FONTSTACK.test(stack) || !m || Number(m[1]) % 256 !== 0 || Number(m[2]) !== Number(m[1]) + 255 || Number(m[2]) > 65535) return notFound();
     if (!fontsTemplate && !server) return missingSource('BASEMAP_FONTS_URL');
-    const url = fontsTemplate
-      ? fontsTemplate.replaceAll('{fontstack}', encodeURIComponent(stack)).replaceAll('{range}', range)
-      : `${server}/font/${encodeURIComponent(stack)}/${range}`;
-    return relay(url, 'application/x-protobuf', MONTH);
+    const fontUrl = (name: string) => fontsTemplate
+      ? fontsTemplate.replaceAll('{fontstack}', encodeURIComponent(name)).replaceAll('{range}', range)
+      : `${server}/font/${encodeURIComponent(name)}/${range}`;
+    const res = await relay(fontUrl(stack), 'application/x-protobuf', MONTH);
+    /* CARTO serves no Noto Sans Bold on its own, but serves it after Open Sans
+       Bold. A style that asks for Noto Sans Bold alone still gets glyphs. */
+    if (res.status === 404 && stack === 'Noto Sans Bold') {
+      return relay(fontUrl(BOLD_FALLBACK), 'application/x-protobuf', MONTH);
+    }
+    return res;
   }
   if (kind && SPRITE.test(kind) && rest.length === 0) {
     if (!spriteBase && !server) return missingSource('BASEMAP_SPRITE_URL');
