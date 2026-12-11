@@ -69,10 +69,18 @@ export default function ApiSourcesPanel({
   );
   const added = useMemo(() => new Set(apiLayers.map(layer => layer.id)), [apiLayers]);
 
-  const presets = useMemo(() => {
+  const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return SOURCE_PRESETS;
-    return SOURCE_PRESETS.filter(p => `${p.name} ${p.where}`.toLowerCase().includes(q));
+    const shown = q
+      ? SOURCE_PRESETS.filter(p => `${p.group} ${p.name} ${p.where}`.toLowerCase().includes(q))
+      : SOURCE_PRESETS;
+    const out: Array<{ group: string; presets: typeof SOURCE_PRESETS }> = [];
+    for (const preset of shown) {
+      const last = out[out.length - 1];
+      if (last && last.group === preset.group) last.presets.push(preset);
+      else out.push({ group: preset.group, presets: [preset] });
+    }
+    return out;
   }, [filter]);
 
   const add = useCallback(
@@ -188,38 +196,49 @@ export default function ApiSourcesPanel({
       </div>
 
       <div className="flex max-h-[260px] flex-col gap-1 overflow-y-auto styled-scrollbar">
-        {presets.map(preset => {
-          const isAdded = added.has(`api-${preset.id}`);
-          const isBusy = busy === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => void add({
-                url: preset.url,
-                name: preset.name,
-                id: preset.id,
-                color: preset.color,
-              })}
-              disabled={isAdded || !!busy}
-              className="flex items-center gap-2 rounded border border-white/10 bg-white/[0.02] px-2 py-1.5 text-left transition-colors hover:border-[#D4AF37]/40 hover:bg-white/[0.05] disabled:cursor-default disabled:opacity-60"
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/30" style={{ background: preset.color }} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-[10px] font-medium text-white">{preset.name}</span>
-                <span className="block truncate font-mono text-[8px] uppercase tracking-wider text-white/40">{preset.where}</span>
+        {groups.map(({ group, presets }) => (
+          <div key={group} className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5 px-1 pt-1">
+              <span className="font-mono text-[8px] font-bold uppercase tracking-[0.2em] text-[#D4AF37]/70">
+                {group}
               </span>
-              {isBusy ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#D4AF37]" />
-              ) : isAdded ? (
-                <Check className="h-3 w-3 shrink-0 text-[#00E676]" />
-              ) : (
-                <Plus className="h-3 w-3 shrink-0 text-white/40" />
-              )}
-            </button>
-          );
-        })}
-        {!presets.length && (
+              <span className="h-px flex-1 bg-white/10" />
+              <span className="font-mono text-[8px] tabular-nums text-white/25">{presets.length}</span>
+            </div>
+            {presets.map(preset => {
+              const isAdded = added.has(`api-${preset.id}`);
+              const isBusy = busy === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => void add({
+                    url: preset.url,
+                    name: preset.name,
+                    id: preset.id,
+                    color: preset.color,
+                  })}
+                  disabled={isAdded || !!busy}
+                  className="flex items-center gap-2 rounded border border-white/10 bg-white/[0.02] px-2 py-1.5 text-left transition-colors hover:border-[#D4AF37]/40 hover:bg-white/[0.05] disabled:cursor-default disabled:opacity-60"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-full ring-1 ring-black/30" style={{ background: preset.color }} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-[10px] font-medium text-white">{preset.name}</span>
+                    <span className="block truncate font-mono text-[8px] uppercase tracking-wider text-white/40">{preset.where}</span>
+                  </span>
+                  {isBusy ? (
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#D4AF37]" />
+                  ) : isAdded ? (
+                    <Check className="h-3 w-3 shrink-0 text-[#00E676]" />
+                  ) : (
+                    <Plus className="h-3 w-3 shrink-0 text-white/40" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        {!groups.length && (
           <span className="px-1 py-2 font-mono text-[9px] text-[var(--text-muted)]">No source matches that filter.</span>
         )}
       </div>
