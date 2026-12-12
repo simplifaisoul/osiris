@@ -2,7 +2,7 @@ name: geo-osiris
 
 services:
   geo-api:
-    image: ghcr.io/osviel91/geo-osiris-api@sha256:21f136e7fb4bb53a125542af332cd0788c4b0ffb1baee1224fc1dbc8a61d2b59
+    image: ghcr.io/osviel91/geo-osiris-api@sha256:7f31256ccd3187574d207ce51eee707a614a060a8a5332c280bbccdf48b4c2e6
     platform: linux/amd64
     container_name: osiris-geo-api
     restart: unless-stopped
@@ -14,6 +14,7 @@ services:
       CORS_ORIGINS: ""
       DATABASE_URL: postgresql+psycopg://osiris:${POSTGRES_PASSWORD}@postgis:5432/osiris
       AEMET_API_KEY: ${AEMET_API_KEY:-}
+      GEO_READ_TOKEN: ${GEO_READ_TOKEN}
       GEO_STAGE_TOKEN: ${GEO_STAGE_TOKEN}
       GEO_APPROVE_TOKEN: ${GEO_APPROVE_TOKEN}
       GEO_PUBLISH_TOKEN: ${GEO_PUBLISH_TOKEN}
@@ -27,7 +28,7 @@ services:
       - geo-osiris_default
 
   geo-admin:
-    image: ghcr.io/osviel91/geo-osiris-admin@sha256:dff109d3e63e92a33a2d18db58069f9514c035bd834d4f7297ae3c4bdb8cb881
+    image: ghcr.io/osviel91/geo-osiris-admin@sha256:96271b229c1498bf61c9da641fb48530018efb4a247f41c307991dbcade16e73
     platform: linux/amd64
     container_name: osiris-geo-admin
     restart: unless-stopped
