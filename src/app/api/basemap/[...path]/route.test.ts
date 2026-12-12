@@ -60,9 +60,38 @@ describe('GET /api/basemap with a tile server', () => {
     expect(style.sources.protomaps.maxzoom).toBe(14);
   });
 
-  it('uses http only on localhost', async () => {
-    const style = await (await get('style', { host: 'localhost:3000' })).json();
-    expect(style.sprite).toBe('http://localhost:3000/api/basemap/sprite');
+  it.each([
+    'localhost:3000',
+    '127.0.0.1:3000',
+    '[::1]:3000',
+    '192.168.1.20:3000',
+    '10.0.0.5',
+    '172.20.0.2:3000',
+    '100.93.241.108:8887',
+    '[fd1e:9c92::1]:3000',
+    'casaos.local:3000',
+  ])('uses http on %s, which no public certificate can cover', async host => {
+    const style = await (await get('style', { host })).json();
+    expect(style.sprite).toBe(`http://${host}/api/basemap/sprite`);
+    expect(style.sources.protomaps.tiles[0]).toMatch(new RegExp(`^http://${host.replace(/[.[\]]/g, '\\$&')}/api/basemap/tiles/`));
+  });
+
+  it.each(['www.osirisai.live', 'osiris.example.com:3000', '81.2.69.142:3000', 'local.example.com'])(
+    'uses https on the public address %s', async host => {
+      const style = await (await get('style', { host })).json();
+      expect(style.sprite).toBe(`https://${host}/api/basemap/sprite`);
+    },
+  );
+
+  it('uses http on any address when BASEMAP_PLAIN_HTTP is 1', async () => {
+    vi.stubEnv('BASEMAP_PLAIN_HTTP', '1');
+    const style = await (await get('style', { host: 'blueblack.netbird.selfhosted:8887' })).json();
+    expect(style.sprite).toBe('http://blueblack.netbird.selfhosted:8887/api/basemap/sprite');
+  });
+
+  it('falls back to the hosted site for a Host header that is not an address', async () => {
+    const style = await (await get('style', { host: 'evil.example/x?' })).json();
+    expect(style.sprite).toBe('https://osirisai.live/api/basemap/sprite');
   });
 
   it('ignores forwarded host and scheme headers, which could poison the cached style', async () => {
