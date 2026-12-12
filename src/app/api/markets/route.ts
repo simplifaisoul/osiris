@@ -1,6 +1,7 @@
 
 import { NextResponse } from 'next/server';
 import { cachedSource } from '@/lib/sourceCache';
+import { fetchVenueQuotes, type VenueQuote } from '@/lib/crypto-venues';
 
 /**
  * OSIRIS — Financial Markets & Commodities API
@@ -226,6 +227,9 @@ export async function fetchAllQuotes(): Promise<Quote[]> {
  */
 export const getQuotes = cachedSource<Quote>('markets', fetchAllQuotes, 60_000);
 
+/** Crypto exchange spot prices, keyless and cached for the same minute. */
+export const getVenues = cachedSource<VenueQuote>('crypto-venues', fetchVenueQuotes, 60_000);
+
 /** Chokepoint risk that has a direct read-through to the instruments above. */
 async function fetchScmAlerts(origin: string): Promise<string[]> {
   const alerts: string[] = [];
@@ -265,10 +269,11 @@ export function groupQuotes(quotes: Quote[]): Record<string, Record<string, Quot
 export async function GET(request: Request) {
   try {
     const origin = new URL(request.url).origin;
-    const [quotes, scm_alerts] = await Promise.all([getQuotes(), fetchScmAlerts(origin)]);
+    const [quotes, venues, scm_alerts] = await Promise.all([getQuotes(), getVenues(), fetchScmAlerts(origin)]);
 
     return NextResponse.json({
       ...groupQuotes(quotes),
+      venues,
       scm_alerts,
       count: quotes.length,
       timestamp: new Date().toISOString(),
@@ -278,7 +283,7 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error('Markets fetch error:', error);
     return NextResponse.json(
-      { ...groupQuotes([]), scm_alerts: [], count: 0, error: 'Failed' },
+      { ...groupQuotes([]), venues: [], scm_alerts: [], count: 0, error: 'Failed' },
       { status: 500 },
     );
   }

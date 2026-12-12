@@ -101,7 +101,7 @@ export interface CutoutState {
 
 export interface LidarState {
   /** Which tab the ArcGIS panel shows; terrain work switches it to terrain. */
-  tab: 'layers' | 'terrain';
+  tab: 'layers' | 'apis' | 'terrain';
   relief: ReliefState;
   coverage: { text: string; covered: boolean } | null;
   drawing: DrawPurpose | null;

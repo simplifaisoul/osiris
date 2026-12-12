@@ -46,6 +46,7 @@ import { pickLandingCity } from '@/lib/landing-cities';
 import { placeAt, searchPlaces } from '@/lib/geosearch';
 import { diffSweep, appendEvents, type WatchBaseline, type WatchEvent } from '@/lib/watch';
 import { STORAGE_KEY, serializeShapes, deserializeShapes, shapesToGeoJSON, downloadFile } from '@/lib/aoi-export';
+import { loadSavedApiSources, saveApiSources } from '@/lib/api-sources';
 const TokenPanel = dynamic(() => import('@/components/TokenPanel'));
 import SupportMenu from '@/components/SupportMenu';
 import { useOi } from '@/lib/oi/client';
@@ -383,6 +384,43 @@ export default function Dashboard() {
   const [showRemote, setShowRemote] = useState(false);
   const [showArcGIS, setShowArcGIS] = useState(false);
   const [arcgisLayers, setArcgisLayers] = useState<Array<{ id: string; title: string; url: string; geojson: any; color: string; visible: boolean; opacity: number }>>([]);
+
+  // ── Saved API feeds ── A reader should not have to type the same address
+  // after every reload. The list lives in this browser; each feed is asked for
+  // fresh data on load, so the map shows the current answer. A feed that does
+  // not answer stays saved and is tried again on the next load.
+  const [apiSourcesReady, setApiSourcesReady] = useState(false);
+  useEffect(() => {
+    const saved = loadSavedApiSources();
+    if (!saved.length) { setApiSourcesReady(true); return; }
+    let cancelled = false;
+    Promise.all(saved.map(async (source) => {
+      let geojson: any = { type: 'FeatureCollection', features: [] };
+      try {
+        const res = await fetch(`/api/sources?url=${encodeURIComponent(source.url)}`);
+        const body = res.ok ? await res.json() : null;
+        if (Array.isArray(body?.geojson?.features) && body.geojson.features.length) {
+          geojson = body.geojson;
+        }
+      } catch { /* the row stays saved; the next load tries again */ }
+      return { ...source, geojson };
+    })).then((restored) => {
+      if (cancelled) return;
+      setArcgisLayers(prev => {
+        const have = new Set(prev.map(l => l.id));
+        return [...prev, ...restored.filter(l => !have.has(l.id))];
+      });
+      setApiSourcesReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!apiSourcesReady) return;
+    saveApiSources(arcgisLayers
+      .filter(l => l.id.startsWith('api-'))
+      .map(({ id, title, url, color, visible, opacity }) => ({ id, title, url, color, visible, opacity })));
+  }, [arcgisLayers, apiSourcesReady]);
   /* What Live Transit can see right now, for its row in the layer panel. */
   const [transitStatus, setTransitStatus] = useState<TransitStatus | null>(null);
   const layerLiveStatus = useMemo(() => (transitStatus ? { transit: transitStatus.text } : undefined), [transitStatus]);
@@ -2068,9 +2106,9 @@ export default function Dashboard() {
 
         {/* ── ARCGIS INTEL ── */}
         <div className="relative group">
-          <button onClick={() => { const open = !(showArcGIS && lidar.tab === 'layers'); setLidarTab('layers'); setShowArcGIS(open); setShowRemote(false); }} className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-white/50 ${showArcGIS && lidar.tab === 'layers' ? 'bg-[var(--gold-primary)]/20' : 'hover:bg-white/10'}`} title="ArcGIS — search & import geospatial intel layers" aria-label="ArcGIS" aria-expanded={showArcGIS && lidar.tab === 'layers'}>
-            <Database className={`w-4 h-4 ${showArcGIS && lidar.tab === 'layers' ? 'text-[var(--gold-primary)]' : 'text-white/60'}`} />
-            {showArcGIS && lidar.tab === 'layers' && (
+          <button onClick={() => { const open = !(showArcGIS && lidar.tab !== 'terrain'); setLidarTab('layers'); setShowArcGIS(open); setShowRemote(false); }} className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-white/50 ${showArcGIS && lidar.tab !== 'terrain' ? 'bg-[var(--gold-primary)]/20' : 'hover:bg-white/10'}`} title="Data layers — search ArcGIS, or add any API" aria-label="ArcGIS" aria-expanded={showArcGIS && lidar.tab !== 'terrain'}>
+            <Database className={`w-4 h-4 ${showArcGIS && lidar.tab !== 'terrain' ? 'text-[var(--gold-primary)]' : 'text-white/60'}`} />
+            {showArcGIS && lidar.tab !== 'terrain' && (
               <span
                 aria-hidden="true"
                 className="absolute -right-1 top-1/2 -translate-y-1/2 h-4 w-[2px] rounded-full bg-current text-[var(--gold-primary)]"
@@ -2078,7 +2116,7 @@ export default function Dashboard() {
             )}
             {arcgisLayers.length > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] flex items-center justify-center rounded-full bg-[var(--gold-primary)] text-black text-[9px] font-mono font-bold leading-none px-0.5">{arcgisLayers.length}</span>}
           </button>
-          <span className="absolute right-11 top-1/2 -translate-y-1/2 px-2 py-1 text-[9px] font-mono tracking-wider text-white/80 bg-black/80 backdrop-blur-sm rounded whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pointer-events-none">ARCGIS</span>
+          <span className="absolute right-11 top-1/2 -translate-y-1/2 px-2 py-1 text-[9px] font-mono tracking-wider text-white/80 bg-black/80 backdrop-blur-sm rounded whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pointer-events-none">DATA LAYERS</span>
           <AnimatePresence>
             {showArcGIS && (
               <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} className="absolute right-12 top-1/2 -translate-y-1/2 w-[340px]">
