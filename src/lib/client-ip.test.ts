@@ -1,7 +1,51 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { getClientIp, isRateLimited, isPublicIp, visitorIp } from './ssrf-guard';
 
 const req = (headers: Record<string, string>) => new Request('https://osiris.test/api/scanner', { headers });
+
+describe('getClientIp with OSIRIS_CLIENT_IP_HEADER', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const forged = {
+    'cf-connecting-ip': '203.0.113.1',
+    'x-real-ip': '203.0.113.2',
+    'x-forwarded-for': '203.0.113.3',
+  };
+
+  /* The bundled nginx overwrites X-Real-IP but passes a client's own
+     CF-Connecting-IP through, and that header is read first by default. */
+  it('reads only the named header, so a forged one does not win', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', 'x-real-ip');
+    expect(getClientIp(req(forged))).toBe('203.0.113.2');
+  });
+
+  it('keeps one bucket per visitor behind Cloudflare', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', 'CF-Connecting-IP');
+    expect(getClientIp(req({ ...forged, 'cf-connecting-ip': '198.51.100.4' }))).toBe('198.51.100.4');
+    expect(getClientIp(req({ ...forged, 'cf-connecting-ip': '198.51.100.5' }))).toBe('198.51.100.5');
+  });
+
+  it('takes the rightmost entry of a list', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', 'x-forwarded-for');
+    expect(getClientIp(req({ 'x-forwarded-for': '1.1.1.1, 203.0.113.9' }))).toBe('203.0.113.9');
+  });
+
+  it('sends a request without the named header to the shared bucket', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', 'cf-connecting-ip');
+    expect(getClientIp(req({ 'x-real-ip': '203.0.113.2' }))).toBe('unknown');
+    expect(getClientIp(req({ 'cf-connecting-ip': 'not-an-ip' }))).toBe('unknown');
+  });
+
+  it('puts every caller in one bucket when set to none', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', 'none');
+    expect(getClientIp(req(forged))).toBe('unknown');
+  });
+
+  it('keeps the default order when unset', () => {
+    vi.stubEnv('OSIRIS_CLIENT_IP_HEADER', '');
+    expect(getClientIp(req(forged))).toBe('203.0.113.1');
+  });
+});
 
 describe('getClientIp', () => {
   /* The bypass: the leftmost X-Forwarded-For entry is written by the client,
