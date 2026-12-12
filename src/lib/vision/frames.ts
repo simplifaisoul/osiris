@@ -51,7 +51,8 @@ const httpUrl = (v: string) => (/^https?:\/\/[^\s]+$/i.test(v) ? v : undefined);
 export function stillOf(raw: Record<string, unknown>): string | null {
   const type = str(raw.stream_type) || 'jpg';
   const feed = str(raw.feed_url);
-  if (type !== 'jpg' || !feed) return null;
+  // An MP4 camera's feed_url, where it has one, is a still of the clip's moment (TfL).
+  if ((type !== 'jpg' && type !== 'mp4') || !feed) return null;
   if (LOOKED_UP.some(([prefix]) => feed.startsWith(prefix))) return feed;
   if (feed.startsWith('/api/cctv/proxy?')) {
     const inner = new URLSearchParams(feed.slice(feed.indexOf('?') + 1)).get('url') ?? '';
