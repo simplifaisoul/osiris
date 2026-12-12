@@ -24,7 +24,8 @@ interface LayerPanelProps {
   onTerrainRetry?: () => void;
   onTerrainFocus?: () => void;
   on3DModeSelected?: () => void;
-  localLayers?: Array<{ metadata: { id: string; name: string; description: string }; enabled: boolean; loading: boolean; error?: string; geojson?: { features: unknown[] } }>;
+  localLayers?: Array<{ metadata: { id: string; name: string; description: string }; color: string; enabled: boolean; loading: boolean; error?: string; geojson?: { features: unknown[] } }>;
+  onLocalColorChange?: (id: string, color: string) => void;
   localDataUnavailable?: boolean;
   onToggleLocalLayer?: (id: string) => void;
   onRefreshLocalLayer?: (id: string) => void;
@@ -220,7 +221,7 @@ function SubLayerStem() {
   );
 }
 
-function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'core', setTheme, capabilities = {}, terrainStatus = 'idle', onTerrainRetry, onTerrainFocus, on3DModeSelected, revealed = true, liveStatus, localLayers = [], localDataUnavailable = false, onToggleLocalLayer, onRefreshLocalLayer }: LayerPanelProps) {
+function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'core', setTheme, capabilities = {}, terrainStatus = 'idle', onTerrainRetry, onTerrainFocus, on3DModeSelected, revealed = true, liveStatus, localLayers = [], localDataUnavailable = false, onToggleLocalLayer, onRefreshLocalLayer, onLocalColorChange }: LayerPanelProps) {
   const [hoveredGroup, setHoveredGroup] = useState<string | null>(null);
   /**
    * A pinned group stays open when the pointer leaves. Hover-only flyouts are
@@ -272,6 +273,11 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
   })).filter(g => g.layers.length > 0);
   const localDataLabel = 'LOCAL DATA';
   const localDataActive = localLayers.filter(layer => layer.enabled).length;
+  const colorPicker = (layer: typeof localLayers[number]) => (
+    <input type="color" value={layer.color} aria-label={`Map color for ${layer.metadata.name}`}
+      onChange={event => onLocalColorChange?.(layer.metadata.id, event.target.value)}
+      className="w-6 h-6 shrink-0 cursor-pointer bg-transparent" />
+  );
   const localDataOpen = hoveredGroup === localDataLabel || pinnedGroup === localDataLabel;
 
   const getCount = (dk: string, catKey?: string): number | null => {
@@ -344,7 +350,8 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
                   </span>
                   {layer.geojson && <span className="text-[10px] font-mono tabular-nums text-white/25">{layer.geojson.features.length}</span>}
                 </button>
-                 {(layer.geojson || layer.error) && (
+                {colorPicker(layer)}
+                {(layer.geojson || layer.error) && (
                   <button onClick={() => onRefreshLocalLayer?.(layer.metadata.id)} disabled={layer.loading} aria-label={`Refresh ${layer.metadata.name}`} title="Refresh from Geo Hub" className="p-1.5 rounded-md text-white/30 hover:text-white/80 hover:bg-white/[0.06] disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                     <RefreshCw className={`w-3.5 h-3.5 ${layer.loading ? 'animate-spin' : ''}`} />
                   </button>
@@ -567,7 +574,8 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
                       <span className={`text-[11px] font-mono uppercase tracking-wider flex-1 ${layer.enabled ? 'text-white/70' : 'text-white/35'}`}>{layer.metadata.name}<span className="block mt-0.5 text-[9px] normal-case tracking-normal text-white/35">{layer.loading ? 'Loading...' : layer.error || layer.metadata.description}</span></span>
                       {layer.geojson && <span className="text-[10px] font-mono tabular-nums text-white/20">{layer.geojson.features.length}</span>}
                     </button>
-                     {(layer.geojson || layer.error) && (
+                    {colorPicker(layer)}
+                    {(layer.geojson || layer.error) && (
                       <button onClick={() => onRefreshLocalLayer?.(layer.metadata.id)} disabled={layer.loading} aria-label={`Refresh ${layer.metadata.name}`} title="Refresh from Geo Hub" className="p-1 rounded-md text-white/30 hover:text-white/80 hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
                         <RefreshCw className={`w-3 h-3 ${layer.loading ? 'animate-spin' : ''}`} />
                       </button>

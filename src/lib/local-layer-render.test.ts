@@ -22,6 +22,7 @@ describe('local layer rendering', () => {
 
     expect(layers.map(layer => [layer.id, layer.type])).toEqual([['local-data-points-circle', 'circle']]);
     expect(layers[0].filter).toEqual(['==', ['geometry-type'], 'Point']);
+    expect(layers[0].paint['circle-color']).toBe('#8B5CF6');
   });
 
   it('renders polygon layers as fill plus outline', () => {
@@ -32,6 +33,15 @@ describe('local layer rendering', () => {
       ['local-data-areas-outline', 'line'],
     ]);
     expect(layers.every(layer => JSON.stringify(layer.filter) === JSON.stringify(polygonFilter))).toBe(true);
+  });
+
+  it('uses one selected color for points, polygon fills and outlines in the same layer', () => {
+    const mixed: LocalFeatureCollection = { type: 'FeatureCollection', features: [...point().features, ...polygon().features] };
+    const [circle, fill, outline] = localRenderLayers('mixed', mixed, '#12ab34');
+
+    expect(circle.paint['circle-color']).toBe('#12ab34');
+    expect(fill.paint['fill-color']).toBe('#12ab34');
+    expect(outline.paint['line-color']).toBe('#12ab34');
   });
 
   it('treats MultiPolygon as the polygon family', () => {

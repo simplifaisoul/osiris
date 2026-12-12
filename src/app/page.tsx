@@ -71,6 +71,7 @@ import {
   markLocalLayerRefreshing,
   type LocalLayerState,
 } from '@/lib/local-layer-state';
+import { LOCAL_LAYER_COLOR } from '@/lib/local-layer-render';
 const TokenPanel = dynamic(() => import('@/components/TokenPanel'));
 import SupportMenu from '@/components/SupportMenu';
 import { useOi } from '@/lib/oi/client';
@@ -535,6 +536,12 @@ export default function Dashboard() {
   const [demoMode, setDemoMode] = useState(false);
   const [osirisTheme, setOsirisTheme] = useState<'core'|'ghost'>('core');
   const [localLayers, setLocalLayers] = useState<Record<string, LocalLayerState>>({});
+  const [localColors, setLocalColors] = useState<Record<string, string>>({});
+  const localRows = Object.values(localLayers).map(layer => ({ ...layer, color: localColors[layer.metadata.id] ?? LOCAL_LAYER_COLOR }));
+  const changeLocalColor = useCallback((id: string, color: string) => {
+    setLocalColors(prev => ({ ...prev, [id]: color }));
+    try { localStorage.setItem(`osiris.local.color.${id}`, color); } catch { /* storage blocked */ }
+  }, []);
   const [localDataUnavailable, setLocalDataUnavailable] = useState(false);
   const localLayerRequestsRef = useRef<Set<string>>(new Set());
   const viewportLoadersRef = useRef<Record<string, ViewportLoader>>({});
@@ -548,6 +555,14 @@ export default function Dashboard() {
         if (!response.ok) throw new Error(payload.error || 'Local data unavailable');
         if (cancelled) return;
         setLocalDataUnavailable(!payload.enabled);
+        const colors: Record<string, string> = {};
+        try {
+          for (const { id } of payload.layers || []) {
+            const color = localStorage.getItem(`osiris.local.color.${id}`);
+            if (color && /^#[0-9a-f]{6}$/i.test(color)) colors[id] = color;
+          }
+        } catch { /* storage blocked */ }
+        setLocalColors(colors);
         setLocalLayers(Object.fromEntries((payload.layers || []).map((metadata: LocalLayerMetadata) => [metadata.id, {
           metadata, enabled: false, loading: false,
         }])));
@@ -1818,7 +1833,7 @@ export default function Dashboard() {
           demoMode={demoMode}
           theme={osirisTheme}
           arcgisLayers={arcgisLayers.filter(l => l.visible).map(l => ({ id: l.id, title: l.title, geojson: l.geojson, color: l.color, opacity: l.opacity }))}
-          localLayers={Object.values(localLayers).filter(layer => layer.enabled && layer.geojson).map(layer => ({ id: layer.metadata.id, name: layer.metadata.name, geojson: layer.geojson! }))}
+          localLayers={localRows.filter(layer => layer.enabled && layer.geojson).map(layer => ({ id: layer.metadata.id, name: layer.metadata.name, geojson: layer.geojson!, color: layer.color }))}
           onMapCenter={setMapCenter}
           onTransitStatus={setTransitStatus}
           route={activeRoute}
@@ -2046,7 +2061,7 @@ export default function Dashboard() {
 
 
       {/* ── NEW SIDEBAR (Root Level) ── */}
-      {showLayers && !isMobile && <div data-hud><LayerPanel {...terrainPanelProps} revealed={revealed} data={data} activeLayers={activeLayers} setActiveLayers={setActiveLayers} theme={osirisTheme} setTheme={setOsirisTheme} capabilities={capabilities} liveStatus={layerLiveStatus} localLayers={Object.values(localLayers)} localDataUnavailable={localDataUnavailable} onToggleLocalLayer={toggleLocalLayer} onRefreshLocalLayer={refreshLocalLayer} /></div>}
+      {showLayers && !isMobile && <div data-hud><LayerPanel {...terrainPanelProps} revealed={revealed} data={data} activeLayers={activeLayers} setActiveLayers={setActiveLayers} theme={osirisTheme} setTheme={setOsirisTheme} capabilities={capabilities} liveStatus={layerLiveStatus} localLayers={localRows} onLocalColorChange={changeLocalColor} localDataUnavailable={localDataUnavailable} onToggleLocalLayer={toggleLocalLayer} onRefreshLocalLayer={refreshLocalLayer} /></div>}
 
 
 
@@ -2464,7 +2479,7 @@ export default function Dashboard() {
                           <div><div className="hud-label" style={{fontSize:'9px'}}>NUC</div><div className="hud-value text-[10px]" style={{color:'var(--accent-nuclear)'}}>{(data.infrastructure?.length||0)}</div></div>
                         </div>
                       </div>
-                      <LayerPanel {...terrainPanelProps} data={data} activeLayers={activeLayers} setActiveLayers={setActiveLayers} isMobile={true} theme={osirisTheme} setTheme={setOsirisTheme} capabilities={capabilities} liveStatus={layerLiveStatus} localLayers={Object.values(localLayers)} localDataUnavailable={localDataUnavailable} onToggleLocalLayer={toggleLocalLayer} onRefreshLocalLayer={refreshLocalLayer} />
+                      <LayerPanel {...terrainPanelProps} data={data} activeLayers={activeLayers} setActiveLayers={setActiveLayers} isMobile={true} theme={osirisTheme} setTheme={setOsirisTheme} capabilities={capabilities} liveStatus={layerLiveStatus} localLayers={localRows} onLocalColorChange={changeLocalColor} localDataUnavailable={localDataUnavailable} onToggleLocalLayer={toggleLocalLayer} onRefreshLocalLayer={refreshLocalLayer} />
                       <div className="mt-8">
                         <ViewPresets onNavigate={(lat, lng, zoom) => { setFlyToLocation({ lat, lng, zoom, ts: Date.now() }); setMobilePanel(null); }} />
                       </div>

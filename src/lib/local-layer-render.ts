@@ -28,7 +28,7 @@ export function localGeometryFamilies(geojson: LocalFeatureCollection): LocalGeo
   return [...families];
 }
 
-export function localRenderLayers(id: string, geojson: LocalFeatureCollection): LocalRenderLayer[] {
+export function localRenderLayers(id: string, geojson: LocalFeatureCollection, color = LOCAL_LAYER_COLOR): LocalRenderLayer[] {
   const sourceId = `local-data-${id}`;
   const layers: LocalRenderLayer[] = [];
   for (const family of localGeometryFamilies(geojson)) {
@@ -38,7 +38,7 @@ export function localRenderLayers(id: string, geojson: LocalFeatureCollection): 
         type: 'circle',
         filter: POINT_FILTER,
         paint: {
-          'circle-color': LOCAL_LAYER_COLOR,
+          'circle-color': color,
           'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 2, 10, 4, 14, 7, 18, 10],
           'circle-stroke-width': 1.5,
           'circle-stroke-color': '#F5F3FF',
@@ -51,13 +51,13 @@ export function localRenderLayers(id: string, geojson: LocalFeatureCollection): 
           id: `${sourceId}-fill`,
           type: 'fill',
           filter: POLYGON_FILTER,
-          paint: { 'fill-color': LOCAL_LAYER_COLOR, 'fill-opacity': 0.25 },
+          paint: { 'fill-color': color, 'fill-opacity': 0.25 },
         },
         {
           id: `${sourceId}-outline`,
           type: 'line',
           filter: POLYGON_FILTER,
-          paint: { 'line-color': LOCAL_LAYER_COLOR, 'line-width': 1.5, 'line-opacity': 0.9 },
+          paint: { 'line-color': color, 'line-width': 1.5, 'line-opacity': 0.9 },
         },
       );
     }

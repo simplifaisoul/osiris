@@ -139,7 +139,7 @@ interface OsirisMapProps {
   theme?: 'core' | 'ghost';
   drawnPolygons?: Array<{ id: string; name: string; geojson: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.LineString>; color: string }>;
   arcgisLayers?: Array<{ id: string; title: string; geojson: any; color?: string; opacity?: number }>;
-  localLayers?: Array<{ id: string; name: string; geojson: LocalFeatureCollection }>;
+  localLayers?: Array<{ id: string; name: string; geojson: LocalFeatureCollection; color: string }>;
   /** ArcGIS panel terrain tools: lidar relief, the field workbench and the profile line. */
   lidar?: LidarMapOverlay | null;
   /** Active draw mode, or null when not drawing. */
@@ -295,7 +295,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
   const prevDrawnPolygonsRef = useRef<string[]>([]);
   const prevArcgisLayersRef = useRef<string[]>([]);
-  const prevLocalLayersRef = useRef<string[]>([]);
+  const prevLocalLayersRef = useRef(new Map<string, LocalFeatureCollection>());
   const localLayerHandlersRef = useRef<Record<string, (event: maplibregl.MapLayerMouseEvent) => void>>({});
   const prevLidarRef = useRef<LidarMapOverlay | null>(null);
   const satLayerRef = useRef<ReturnType<typeof createSatelliteLayer> | null>(null);
@@ -3704,7 +3704,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
-    const currentIds = localLayers.map(layer => layer.id);
+    const previous = prevLocalLayersRef.current;
+    const current = new Map(localLayers.map(layer => [layer.id, layer.geojson]));
 
     const detachHandler = (id: string) => {
       const sourceId = `local-data-${id}`;
@@ -3717,8 +3718,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       delete localLayerHandlersRef.current[id];
     };
 
-    for (const id of prevLocalLayersRef.current) {
-      if (currentIds.includes(id)) continue;
+    for (const id of previous.keys()) {
+      if (current.has(id)) continue;
       const sourceId = `local-data-${id}`;
       detachHandler(id);
       for (const suffix of LOCAL_LAYER_SUFFIXES) {
@@ -3726,18 +3727,19 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       }
       if (map.getSource(sourceId)) map.removeSource(sourceId);
     }
-    prevLocalLayersRef.current = currentIds;
+    prevLocalLayersRef.current = current;
 
     for (const layer of localLayers) {
       const sourceId = `local-data-${layer.id}`;
-      const specs = localRenderLayers(layer.id, layer.geojson);
+      const specs = localRenderLayers(layer.id, layer.geojson, layer.color);
       const specIds = new Set(specs.map(spec => spec.id));
 
       // A style reload removes sources but not this component's refs.
       detachHandler(layer.id);
 
-      if (map.getSource(sourceId)) {
-        (map.getSource(sourceId) as maplibregl.GeoJSONSource).setData(layer.geojson);
+      const source = map.getSource<maplibregl.GeoJSONSource>(sourceId);
+      if (source) {
+        if (previous.get(layer.id) !== layer.geojson) source.setData(layer.geojson);
       } else {
         map.addSource(sourceId, { type: 'geojson', data: layer.geojson });
       }
@@ -3750,6 +3752,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       for (const spec of specs) {
         if (!map.getLayer(spec.id)) {
           map.addLayer({ id: spec.id, type: spec.type, source: sourceId, filter: spec.filter, paint: spec.paint } as maplibregl.LayerSpecification);
+        } else {
+          const property = `${spec.type}-color` as const;
+          if (map.getPaintProperty(spec.id, property) !== layer.color) map.setPaintProperty(spec.id, property, layer.color);
         }
       }
 
@@ -3768,7 +3773,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         popupRef.current?.remove();
         popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '320px', offset: 14 })
           .setLngLat(coordinates)
-          .setHTML(`<div style="background:rgba(12,14,26,0.95);backdrop-filter:blur(16px);border-radius:10px;padding:16px;font-family:'JetBrains Mono',monospace;border:1px solid rgba(139,92,246,0.35);"><div style="color:#E8E6E0;font-size:15px;font-weight:700;margin-bottom:10px;">${htmlEsc(properties.name || layer.name)}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;">${details}</div></div>`)
+          .setHTML(`<div style="background:rgba(12,14,26,0.95);backdrop-filter:blur(16px);border-radius:10px;padding:16px;font-family:'JetBrains Mono',monospace;border:1px solid rgba(139,92,246,0.35);overflow-wrap:anywhere;">
+            <div style="color:#E8E6E0;font-size:15px;font-weight:700;margin-bottom:10px;max-height:3em;overflow-y:auto;">${htmlEsc(properties.name || layer.name)}</div>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:11px;max-height:min(240px,35vh);overflow-y:auto;overscroll-behavior:contain;">${details}</div>
+          </div>`)
           .addTo(map);
       };
       localLayerHandlersRef.current[layer.id] = handler;
