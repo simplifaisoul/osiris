@@ -18,8 +18,11 @@ ENV NODE_ENV=production
 # or compose value still overrides this.
 ENV UV_THREADPOOL_SIZE=64
 
+# /app belongs to root, so the app can't create its own data folder there:
+# .cache holds the saved camera catalogue and geocoder snapshot.
 RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 nextjs
+    adduser --system --uid 1001 nextjs && \
+    mkdir -p /app/.cache && chown nextjs:nodejs /app/.cache
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
