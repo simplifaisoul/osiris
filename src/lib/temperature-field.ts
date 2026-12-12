@@ -9,8 +9,8 @@
  * Pure functions only: the route fetches the data, this file turns it into pixels.
  */
 
-/** Degrees between grid points. Fixed: a request can never ask for a finer grid. */
-export const GRID_STEP = 5;
+/** Degrees between grid points: the grid of the GFS file the route downloads. */
+export const GRID_STEP = 1;
 /** The grid, and the field, stop at this latitude either side of the equator. */
 export const LAT_MAX = 80;
 export const TILE = 256;
@@ -56,6 +56,25 @@ export function gridPoints(step = GRID_STEP): { lat: number; lng: number }[] {
   const out: { lat: number; lng: number }[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) out.push({ lat: -LAT_MAX + r * step, lng: -180 + c * step });
+  }
+  return out;
+}
+
+/**
+ * A global GFS 2 m temperature field (kelvin, rows north to south from 90°,
+ * columns eastward from 0°) as the °C grid sample() reads: south to north from
+ * −LAT_MAX, west to east from −180°.
+ */
+export function gridFromGfs(field: { ni: number; nj: number; la1: number; lo1: number; values: ArrayLike<number> }): Float32Array {
+  const { rows, cols } = gridDims();
+  const { ni, nj, la1, lo1, values } = field;
+  if (ni !== cols || nj !== 180 / GRID_STEP + 1 || la1 !== 90 || lo1 !== 0 || values.length !== ni * nj) {
+    throw new Error('Unexpected GFS grid');
+  }
+  const out = new Float32Array(rows * cols);
+  for (let r = 0; r < rows; r++) {
+    const north = Math.round((90 - (-LAT_MAX + r * GRID_STEP)) / GRID_STEP);
+    for (let c = 0; c < cols; c++) out[r * cols + c] = values[north * ni + ((c + cols / 2) % cols)] - 273.15;
   }
   return out;
 }

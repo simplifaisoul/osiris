@@ -8,7 +8,7 @@ import { colorAt } from '@/lib/temperature-field';
 
 /**
  * OSIRIS — the Temperature layer: current 2 m air temperature as a smooth
- * colour field, painted from Open-Meteo data by /api/temperature/tile.
+ * colour field, painted from NOAA GFS data by /api/temperature/tile.
  *
  * One raster source and layer, put under the place names (or under the
  * day/night shade on satellite) and put back when the base map changes.
@@ -18,7 +18,7 @@ const SOURCE = 'temperature-field';
 const LAYER = 'temperature-field-layer';
 const STORE = 'osiris.temperature';
 const DEFAULT_OPACITY = 0.6;
-const ATTRIBUTION = 'Temperature: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
+const ATTRIBUTION = 'Temperature: <a href="https://nomads.ncep.noaa.gov/" target="_blank" rel="noopener">NOAA GFS</a>';
 
 const css = (t: number) => `rgb(${colorAt(t).join(',')})`;
 const SCALE = [
@@ -122,7 +122,7 @@ export default function TempBar({ mapRef, mapStyle, controls = true, onOff }: {
 
   return (
     <BoxShell
-      icon={Thermometer} title="Temperature" source="OPEN-METEO"
+      icon={Thermometer} title="Temperature" source="NOAA GFS"
       open={open} playing={false} tuning={tuning} tuneLabel="Tune the temperature field"
       onOpen={() => setOpen(true)}
       onFold={() => { setTuning(false); setOpen(false); }}
@@ -138,7 +138,7 @@ export default function TempBar({ mapRef, mapStyle, controls = true, onOff }: {
       )}
     >
       <div className="min-h-[34px] pt-1 text-[10px] tracking-[0.18em] text-white/40">
-        {failed ? 'TEMPERATURE UNAVAILABLE — RETRYING' : 'AIR TEMPERATURE · NOW · 5° GRID'}
+        {failed ? 'TEMPERATURE UNAVAILABLE — RETRYING' : 'AIR TEMPERATURE · NOW · 1° GRID'}
       </div>
     </BoxShell>
   );

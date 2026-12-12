@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import sharp from 'sharp';
-import { GRID_STEP, TILE, gridPoints, renderTileRGBA } from '@/lib/temperature-field';
+import { TILE, gridFromGfs, renderTileRGBA } from '@/lib/temperature-field';
+import { decodeGrib2, gfsRuns, gfsUrl } from '@/lib/wind-field';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,59 +10,35 @@ export const dynamic = 'force-dynamic';
  * OSIRIS — Temperature layer tiles: /api/temperature/tile?z=&x=&y=
  *
  * A coloured 256 px PNG of current 2 m air temperature. The data is one global
- * 5° grid from Open-Meteo (free, no key), fetched once and shared by every tile
- * for TTL_MS. The grid size is fixed, so no request can make the server fetch
- * more than the one grid.
+ * 1° NOAA GFS file from NOMADS (public, no key), the same source as the Wind
+ * layer, fetched once and shared by every tile for TTL_MS.
  */
 
-const TTL_MS = 3 * 60 * 60 * 1000;
-const BATCH = 100; // coordinates per Open-Meteo request
-const CONCURRENCY = 4;
-const FETCH_TIMEOUT = 15_000;
+const TTL_MS = 60 * 60 * 1000;
+const FETCH_TIMEOUT = 30_000;
 const MAX_Z = 8;
+const HOUR = 3600_000;
 
 type Cached = { values: Float32Array; at: number };
 let cached: Cached | null = null;
 let inflight: Promise<Cached> | null = null;
 
-type OmResult = { current?: { temperature_2m?: number | null } };
-
-async function fetchBatch(points: { lat: number; lng: number }[]): Promise<number[]> {
-  const lat = points.map(p => p.lat).join(',');
-  const lng = points.map(p => p.lng).join(',');
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT) });
-  if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
-  const body = (await res.json()) as OmResult | OmResult[];
-  const list = Array.isArray(body) ? body : [body];
-  return points.map((_, i) => {
-    const v = list[i]?.current?.temperature_2m;
-    return typeof v === 'number' && Number.isFinite(v) ? v : NaN;
-  });
-}
-
+/** The forecast for now from the newest GFS run that NOMADS has. */
 async function build(): Promise<Cached> {
-  const points = gridPoints(GRID_STEP);
-  const values = new Float32Array(points.length).fill(NaN);
-  const batches: number[][] = [];
-  for (let i = 0; i < points.length; i += BATCH) batches.push([i, Math.min(points.length, i + BATCH)]);
-
-  let next = 0;
-  const worker = async () => {
-    while (next < batches.length) {
-      const [from, to] = batches[next++];
-      try {
-        const temps = await fetchBatch(points.slice(from, to));
-        values.set(temps, from);
-      } catch {
-        /* leave this batch missing; sample() works around gaps */
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-
-  if (!values.some(Number.isFinite)) throw new Error('No temperature data');
-  return { values, at: Date.now() };
+  const now = Date.now();
+  for (const cycle of gfsRuns(now)) {
+    // The 1° files come every three forecast hours.
+    const fh = Math.round((now - cycle) / (3 * HOUR)) * 3;
+    const url = gfsUrl(cycle, fh).replace(/var_UGRD.*$/, 'var_TMP=on&lev_2_m_above_ground=on');
+    const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT), cache: 'no-store' });
+    // Not posted yet: try the run before.
+    if (res.status === 403 || res.status === 404) continue;
+    if (!res.ok) throw new Error(`NOMADS ${res.status}`);
+    const field = decodeGrib2(new Uint8Array(await res.arrayBuffer())).find(f => f.category === 0 && f.parameter === 0);
+    if (!field) throw new Error('No temperature in the GFS file');
+    return { values: gridFromGfs(field), at: now };
+  }
+  throw new Error('No GFS run available');
 }
 
 /** Fresh grid if we have one; else fetch (once, however many tiles ask); else the stale one. */

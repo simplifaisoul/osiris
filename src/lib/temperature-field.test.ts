@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GRID_STEP, LAT_MAX, TILE, colorAt, gridDims, gridPoints, renderTileRGBA, sample } from './temperature-field';
+import { GRID_STEP, LAT_MAX, TILE, colorAt, gridDims, gridFromGfs, gridPoints, renderTileRGBA, sample } from './temperature-field';
 
 const { rows, cols } = gridDims();
 const filled = (v: number) => new Float32Array(rows * cols).fill(v);
@@ -26,6 +26,18 @@ describe('grid', () => {
   });
 });
 
+describe('gridFromGfs', () => {
+  it('flips south to north, starts at −180° and converts kelvin to °C', () => {
+    const ni = 360, nj = 181;
+    const values = new Float32Array(ni * nj).fill(273.15);
+    values[(90 - 10) * ni + 270] = 293.15; // 10°N, 90°W
+    const grid = gridFromGfs({ ni, nj, la1: 90, lo1: 0, values });
+    expect(grid).toHaveLength(rows * cols);
+    expect(sample(grid, 10, -90)).toBeCloseTo(20, 3);
+    expect(sample(grid, -10, -90)).toBeCloseTo(0, 3);
+  });
+});
+
 describe('sample', () => {
   it('returns the grid value on a grid point and a flat field everywhere', () => {
     const v = filled(12);
@@ -35,8 +47,8 @@ describe('sample', () => {
   it('wraps across the antimeridian', () => {
     const v = new Float32Array(rows * cols);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) v[r * cols + c] = c === 0 ? 10 : c === cols - 1 ? 20 : 0;
-    // Halfway between the last column (175°) and the first (−180°) is 15.
-    expect(sample(v, 0, 177.5)).toBeCloseTo(15);
+    // Halfway between the last column and the first (−180°) is 15.
+    expect(sample(v, 0, 180 - GRID_STEP / 2)).toBeCloseTo(15);
   });
   it('is NaN beyond the polar cut-off and when nothing is known', () => {
     expect(sample(filled(5), 81, 0)).toBeNaN();
