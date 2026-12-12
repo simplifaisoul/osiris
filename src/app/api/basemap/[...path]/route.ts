@@ -1,5 +1,7 @@
+import { isIP } from 'node:net';
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
+import { isPublicIp } from '@/lib/ssrf-guard';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
@@ -21,17 +23,32 @@ export const dynamic = 'force-dynamic';
 const YEAR = 'public, max-age=31536000, immutable';
 const MONTH = 'public, max-age=2592000';
 const SHORT = 'public, max-age=60';
-const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
-const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+const HOST = /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
 const SPRITE = /^sprite(@2x)?\.(json|png)$/;
 
-/** This site's address as visitors see it. Only Host is read: Cloudflare sets it, and a forwarded header could be forged into the cached style. */
+/**
+ * True for an address no public certificate can cover, where a self-hosted
+ * copy can only be speaking plain HTTP: localhost, mDNS `.local` names, and
+ * loopback, private, VPN (100.64/10) and link-local IP literals.
+ */
+function isPlainHttpHost(host: string): boolean {
+  const name = (host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.replace(/:\d{1,5}$/, '')).toLowerCase();
+  if (name === 'localhost' || name.endsWith('.local')) return true;
+  return isIP(name) !== 0 && !isPublicIp(name);
+}
+
+/**
+ * This site's address as visitors see it. Only Host is read: Cloudflare sets
+ * it, and a forwarded header could be forged into the cached style. Public
+ * names get https; a self-hosted copy without TLS sets BASEMAP_PLAIN_HTTP=1.
+ */
 function publicOrigin(req: Request): string {
   const host = req.headers.get('host') ?? '';
-  if (LOCAL_HOST.test(host)) return `http://${host}`;
-  return `https://${HOST.test(host) ? host : 'osirisai.live'}`;
+  if (!HOST.test(host)) return 'https://osirisai.live';
+  const plain = process.env.BASEMAP_PLAIN_HTTP === '1' || isPlainHttpHost(host);
+  return `${plain ? 'http' : 'https'}://${host}`;
 }
 
 const MAX_ZOOM = style.sources.protomaps.maxzoom;
