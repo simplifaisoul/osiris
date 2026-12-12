@@ -107,6 +107,7 @@ import { fetchBosniaCameras } from './bosnia';
 import { fetchDurhamCameras } from './durham';
 import { fetchAlertCaliforniaCameras } from './alertcalifornia';
 import { fetchNorthEastCameras } from './northeast';
+import { mapTflJamCams } from './tfl';
 import { fetchPuertoRicoCameras } from './puertorico';
 import { fetchKoelnCameras } from './koeln';
 import { fetchBrnoCameras } from './brno';
@@ -142,17 +143,8 @@ async function fetchTfLCameras(): Promise<any[]> {
   try {
     const res = await stealthFetch('https://api.tfl.gov.uk/Place/Type/JamCam', { signal: AbortSignal.timeout(12000) });
     if (!res.ok) return [];
-    const data = await res.json();
-    return (data || []).map((cam: any) => {
-      const imgProp = cam.additionalProperties?.find((p: any) => p.key === 'imageUrl');
-      const camId = cam.id?.replace('JamCams_', '') || '';
-      return {
-        id: `tfl-${cam.id}`, lat: cam.lat, lng: cam.lon,
-        name: cam.commonName || 'London JamCam', city: 'London', country: 'UK',
-        feed_url: imgProp?.value || `https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/${camId}.jpg`,
-        source: 'TfL',
-      };
-    }).filter((c: any) => c.lat && c.lng);
+    // TfL's video clip to play, its still to show and analyse; see ./tfl.
+    return mapTflJamCams(await res.json());
   } catch (e) { return []; }
 }
 

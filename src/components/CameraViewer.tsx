@@ -6,6 +6,7 @@ import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, Minim
 import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
 import { registerVideo, showLook } from '@/lib/vision/store';
+import { freshen, refreshInterval } from '@/lib/camera-preview';
 import CameraVision, { VisionReport } from './CameraVision';
 
 interface CameraViewerProps {
@@ -138,6 +139,24 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
 
   const streamType = resolvedEmbed ? 'iframe' : (camera?.stream_type || 'jpg');
   const streamUrl: string | undefined = resolvedEmbed || camera?.stream_url;
+
+  /* An MP4 camera's operator overwrites one short clip at the same URL every few
+     minutes (TfL: ~10 s, about every 5 min). Looping the copy first loaded would
+     replay old footage for as long as the viewer is open, so once the map tiles'
+     refresh interval has passed, the end of a play-through fetches the clip again
+     instead of replaying it: the picture never jumps mid-clip. Kept per URL, so a
+     newly chosen camera starts from its plain URL. */
+  const [clip, setClip] = useState<{ url?: string; src?: string }>({});
+  const clipLoadedAt = useRef(0);
+  const clipSrc: string | undefined = clip.url === camera?.stream_url && clip.src ? clip.src : camera?.stream_url;
+  const clipEnded = (video: HTMLVideoElement) => {
+    if (Date.now() - clipLoadedAt.current >= refreshInterval('mp4')) {
+      setClip({ url: camera.stream_url, src: freshen(camera.stream_url) });
+    } else {
+      video.currentTime = 0;
+      video.play().catch(() => {});
+    }
+  };
   const view = offPlatformView({ hostedOffPlatform, resolving, resolvedEmbed, offline });
   const externalOnly = view !== 'inline';
 
@@ -424,12 +443,17 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
               />
             ) : streamType === 'mp4' && camera.stream_url ? (
               <video
-                src={camera.stream_url}
+                src={clipSrc}
+                // A still of the clip's moment, where the camera has one (TfL), while it loads.
+                poster={camera.feed_url || undefined}
                 className={`w-full h-full ${fullscreen ? 'object-contain' : 'object-cover'}`}
                 autoPlay
                 muted
                 playsInline
-                loop
+                onLoadedData={() => { clipLoadedAt.current = Date.now(); }}
+                onEnded={e => clipEnded(e.currentTarget)}
+                // A clip that will not load is FEED UNAVAILABLE, never its still in its place.
+                onError={() => setError(true)}
               />
             ) : streamType === 'iframe' && streamUrl ? (
               <iframe
