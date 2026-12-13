@@ -171,7 +171,8 @@ function connectAisStream() {
         existing.lat = report.Latitude;
         existing.lng = report.Longitude;
         existing.speed = report.Sog;
-        existing.heading = report.TrueHeading || report.Cog;
+        // Course over ground is the way it moves; 360 and 511 mean "not known".
+        existing.heading = report.Cog < 360 ? report.Cog : report.TrueHeading;
         existing.timestamp = Date.now();
       } 
       else if (parsed.MessageType === "ShipStaticData" && parsed.Message?.ShipStaticData) {
