@@ -7,7 +7,7 @@ const properties = { cvegeo: '19039', nomgeo: 'Monterrey', pob_total: '1142994' 
 const state = {
   metadatos: { Fuente_informacion_estadistica: 'INEGI. Censo de Población y Vivienda, 2020',
     Fuente_informacion_vectorial: 'INEGI. Marco Geoestadístico, diciembre de 2025' },
-  features: [{ properties, geometry: { type: 'MultiPolygon', coordinates: [[square, hole]] } }],
+  features: [{ properties, geometry: { type: 'MultiPolygon' as const, coordinates: [[square, hole]] } }],
 };
 
 it('uses INEGI codes including states where GeoNames numbering differs', () => {
@@ -24,4 +24,12 @@ it('checks polygon containment, excludes holes and retains census attribution', 
   expect(municipalityAt(state, 25.5, -100.5)).toBeNull();
   expect(municipalityAt(state, 26.1, -100.1)).toBeNull();
   expect(municipalityAt({ features: [] }, 25.9, -100.1)).toBeNull();
+});
+
+it('handles single polygons and withholds missing or unattributed census figures', () => {
+  const feature = { properties, geometry: { type: 'Polygon' as const, coordinates: [square] } };
+  expect(municipalityAt({ features: [feature] }, 25.5, -100.5)).toMatchObject({ name: 'Monterrey', population: null });
+  expect(municipalityAt({ ...state, features: [{
+    ...feature, properties: { ...properties, pob_total: 'N/D' },
+  }] }, 25.5, -100.5)?.population).toBeNull();
 });

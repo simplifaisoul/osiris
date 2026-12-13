@@ -221,8 +221,10 @@ export const API_GROUPS: ApiGroup[] = [
         params: [
           { name: 'lat', required: true, desc: 'Latitude of the region.', example: '48.3794' },
           { name: 'lng', required: true, desc: 'Longitude of the region.', example: '31.1656' },
+          { name: 'municipality', desc: 'Set to 1 for a Mexican municipality lookup.', example: '1' },
         ],
         returns: ['coordinates', '…dossier sections'],
+        notes: 'In Mexico the panel separately requests `municipality=1` with the same coordinates. This returns only `municipality` (INEGI name, code, population and sources), or null when no boundary matches. The nearest town selects the state to check.',
       },
     ],
   },

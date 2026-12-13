@@ -155,6 +155,20 @@ export async function GET(request: Request) {
     // Step 1: Which place was clicked (other steps depend on it).
     const place = placeAt(lat, lng);
 
+    // Load the optional boundary lookup separately. A slow INEGI download
+    // must never delay the main dossier or repeat its Wikipedia requests.
+    if (searchParams.get('municipality') === '1') {
+      try {
+        const municipality = place?.countryCode === 'MX'
+          ? await mexicoMunicipality(place.state, lat, lng) : null;
+        return NextResponse.json({ municipality }, {
+          headers: { 'Cache-Control': 'public, s-maxage=3600' },
+        });
+      } catch {
+        return NextResponse.json({ municipality: null }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
+
     let countryName = '';
     let countryCode = '';
     let locationInfo: any = {};
@@ -173,7 +187,7 @@ export async function GET(request: Request) {
     }
 
     // Steps 2-3: Run in PARALLEL after geocode
-    const [wikiResult, wdResult, municipality] = await Promise.allSettled([
+    const [wikiResult, wdResult] = await Promise.allSettled([
 
       // Step 2: Fetch Wikipedia summary
       (async () => {
@@ -202,7 +216,6 @@ export async function GET(request: Request) {
         ? cachedSource<CountryFacts>(`dossier:wd:${countryName}`, () => readCountry(countryName), WD_TTL_MS)()
             .then(rows => rows[0] ?? null)
         : Promise.resolve(null),
-      place?.countryCode === 'MX' ? mexicoMunicipality(place.state, lat, lng) : null,
     ]);
 
     const wikiSummary = wikiResult.status === 'fulfilled' ? wikiResult.value : null;
@@ -217,7 +230,6 @@ export async function GET(request: Request) {
       country: countryData,
       head_of_state: headOfState,
       wikipedia: wikiSummary,
-      ...(municipality.status === 'fulfilled' && municipality.value && { municipality: municipality.value }),
       /** The place this dossier is about was named from GeoNames' list. */
       attribution: ATTRIBUTION,
       timestamp: new Date().toISOString(),
