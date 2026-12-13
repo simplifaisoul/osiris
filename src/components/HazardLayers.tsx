@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import maplibregl, { type AddLayerObject, type Map as MlMap, type MapMouseEvent, type SourceSpecification } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { AddLayerObject, Map as MlMap, MapMouseEvent, SourceSpecification } from 'maplibre-gl';
 
 /**
  * AEGIS MARTIN — the cyclone track, airspace and lightning layers.
