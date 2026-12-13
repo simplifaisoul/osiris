@@ -52,7 +52,8 @@ function popupOn(map: MlMap, layer: string, lines: (p: Record<string, string>) =
     const hit = map.queryRenderedFeatures(e.point, { layers: [layer] })[0];
     if (!hit) return;
     const box = document.createElement('div');
-    box.style.font = '11px monospace';
+    // The map's popups have no background of their own.
+    box.style.cssText = 'font:11px monospace;background:rgba(8,8,14,0.94);color:#e8eaed;border:1px solid rgba(255,255,255,0.14);border-radius:8px;padding:10px 30px 10px 12px';
     for (const text of lines(hit.properties as Record<string, string>).filter(Boolean)) {
       box.appendChild(document.createElement('div')).textContent = text;
     }

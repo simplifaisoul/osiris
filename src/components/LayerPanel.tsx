@@ -381,13 +381,26 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
     );
   }
 
+  /* A flyout is placed against its icon, which near the bottom of a short screen
+     (a tablet on its side) would hang it off the edge: slide it back up. */
+  const keepOnScreen = (el: HTMLDivElement | null) => {
+    const anchor = el?.parentElement?.getBoundingClientRect();
+    if (!el || !anchor) return;
+    const height = el.offsetHeight;
+    const hangs = el.classList.contains('top-0');
+    const wanted = hangs ? anchor.top : anchor.top + (anchor.height - height) / 2;
+    const placed = Math.max(8, Math.min(wanted, window.innerHeight - height - 8));
+    el.style.marginTop = `${placed - wanted}px`;
+  };
+
   /* ── DESKTOP ── */
   return (
     <motion.div
       initial={{ x: -60, opacity: 0 }}
       animate={revealed ? { x: 0, opacity: 1 } : { x: -60, opacity: 0 }}
       transition={{ type: 'spring', damping: 30, stiffness: 200, delay: 0.25 }}
-      className="absolute top-0 left-0 h-full w-[48px] flex flex-col items-center pt-24 pb-6 z-50 pointer-events-auto"
+      // Raised while a flyout is open, so the bars along the bottom can't cover it.
+      className={`absolute top-0 left-0 h-full w-[48px] flex flex-col items-center pt-24 pb-6 pointer-events-auto ${pinnedGroup || hoveredGroup ? 'z-[250]' : 'z-50'}`}
       style={{
         background: 'rgba(0,0,0,0.15)',
         backdropFilter: 'blur(24px) saturate(1.2)',
@@ -464,11 +477,12 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
               <AnimatePresence>
                 {isOpen && (
                   <motion.div
+                    ref={keepOnScreen}
                     initial={{ opacity: 0, x: -8, filter: 'blur(4px)' }}
                     animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
                     exit={{ opacity: 0, x: -4, filter: 'blur(2px)' }}
                     transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className={`absolute left-[52px] ${index === 0 ? 'top-0' : 'top-1/2 -translate-y-1/2'} min-w-[220px] rounded-xl p-3 z-[100] pointer-events-auto`}
+                    className={`absolute left-[52px] ${index === 0 ? 'top-0' : 'top-1/2 -translate-y-1/2'} min-w-[220px] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-xl p-3 z-[100] pointer-events-auto`}
                     style={{
                       background: 'rgba(0,0,0,0.6)',
                       backdropFilter: 'blur(40px) saturate(1.5)',
