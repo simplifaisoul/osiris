@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { httpJson } from '@/lib/httpJson';
+import { mexicoMunicipality } from '@/lib/mexico-municipality';
 import { nearestTown } from '@/lib/places';
 import { serverPlaces } from '@/lib/places-server';
 import { cachedSource } from '@/lib/sourceCache';
@@ -172,7 +173,7 @@ export async function GET(request: Request) {
     }
 
     // Steps 2-3: Run in PARALLEL after geocode
-    const [wikiResult, wdResult] = await Promise.allSettled([
+    const [wikiResult, wdResult, municipality] = await Promise.allSettled([
 
       // Step 2: Fetch Wikipedia summary
       (async () => {
@@ -201,6 +202,7 @@ export async function GET(request: Request) {
         ? cachedSource<CountryFacts>(`dossier:wd:${countryName}`, () => readCountry(countryName), WD_TTL_MS)()
             .then(rows => rows[0] ?? null)
         : Promise.resolve(null),
+      place?.countryCode === 'MX' ? mexicoMunicipality(place.state, lat, lng) : null,
     ]);
 
     const wikiSummary = wikiResult.status === 'fulfilled' ? wikiResult.value : null;
@@ -215,6 +217,7 @@ export async function GET(request: Request) {
       country: countryData,
       head_of_state: headOfState,
       wikipedia: wikiSummary,
+      ...(municipality.status === 'fulfilled' && municipality.value && { municipality: municipality.value }),
       /** The place this dossier is about was named from GeoNames' list. */
       attribution: ATTRIBUTION,
       timestamp: new Date().toISOString(),

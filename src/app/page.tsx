@@ -2401,6 +2401,19 @@ export default function Dashboard() {
             ) : regionDossier && (
               <div className="space-y-3">
                 <div><div className="hud-label mb-0.5">LOCATION</div><div className="text-xs text-[var(--text-primary)]">{regionDossier.location?.display_name}</div></div>
+                {regionDossier.municipality && (
+                  <div>
+                    <div className="hud-label mb-1">MUNICIPALITY · {regionDossier.municipality.code}</div>
+                    <div className="text-xs text-[var(--text-primary)]">
+                      {regionDossier.municipality.name}
+                      {regionDossier.municipality.population != null && <> · {regionDossier.municipality.population.toLocaleString()} residents</>}
+                    </div>
+                    <a className="text-[10px] text-[var(--cyan-primary)]" href="https://www.inegi.org.mx/servicios/catalogounico/" target="_blank" rel="noopener noreferrer">
+                      {regionDossier.municipality.census || 'INEGI'} ↗
+                    </a>
+                    <p className="text-[9px] text-[var(--text-muted)]">{regionDossier.municipality.boundaries}</p>
+                  </div>
+                )}
                 {regionDossier.country && (
                   <div className="grid grid-cols-2 gap-2">
                     <div><div className="hud-label mb-0.5">COUNTRY</div><div className="text-xs text-[var(--text-primary)]">{regionDossier.country.flag} {regionDossier.country.name}</div></div>
