@@ -170,6 +170,13 @@ const newsTransform = (d: { news?: unknown[]; sources?: unknown[]; timestamp?: s
   alert_pins: (d.news ?? []).filter(n => (n as { place?: unknown } | null)?.place),
 });
 
+/* Mexico's SSN earthquakes go to the map only, under their own key: alerts,
+   panels and the AI keep reading the USGS feed in `earthquakes`. */
+const SSN_QUAKES_URL = '/api/earthquakes/mexico';
+const ssnTransform = (d: { earthquakes?: unknown }) => ({
+  ssn_quakes: Array.isArray(d.earthquakes) ? d.earthquakes : [],
+});
+
 /* One version label for the splash and the header, which used to disagree. */
 const APP_VERSION = 'V5.0';
 
@@ -1252,6 +1259,9 @@ export default function Dashboard() {
       }));
     }
 
+    if (activeLayers.earthquakes) {
+      loadLayerOnce('ssn_quakes', SSN_QUAKES_URL, ssnTransform);
+    }
 
   }, [activeLayers]);
 
@@ -1263,6 +1273,9 @@ export default function Dashboard() {
       intervals.push(setInterval(() => fetchEndpoint('/api/flights'), 300000)); // 5 min (was 2 min)
     }
 
+    if (activeLayers.earthquakes) {
+      intervals.push(setInterval(() => fetchEndpoint(SSN_QUAKES_URL, ssnTransform, undefined, { skipWhenHidden: true }), 900000)); // 15m, as the USGS feed
+    }
     if (activeLayers.balloons) {
       intervals.push(setInterval(() => fetchEndpoint('/api/balloons', d => ({ balloons: d.balloons })), 300000)); // 5m
     }
