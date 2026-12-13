@@ -549,6 +549,8 @@ export default function Dashboard() {
     cyclones: false,
     lightning: false,
     airspace: false,
+    night_vision: false,
+    thermal: false,
     radiation: false,
     infrastructure: false,
     global_incidents: true,

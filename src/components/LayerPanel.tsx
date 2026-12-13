@@ -43,6 +43,8 @@ interface LayerDef {
   /** Key of the layer this one modifies. Renders indented beneath it, and reads
    *  as inert while that parent is off — it has nothing to act on. */
   parent?: string;
+  /** Left alone by the group's all-on switch. */
+  solo?: boolean;
 }
 
 interface LayerGroupDef {
@@ -168,6 +170,8 @@ const LAYER_GROUPS: LayerGroupDef[] = [
       { key: 'day_night', label: 'Day / Night Cycle', dataKey: '' },
       { key: 'terrain_3d', label: '3D Buildings', description: 'City detail · zoom 14.5+', dataKey: '' },
       { key: 'terrain_elevation', label: '3D Terrain', description: 'Mountains · zoom 10+', dataKey: '' },
+      { key: 'night_vision', label: 'Night Vision', description: 'Green screen look', dataKey: '', solo: true },
+      { key: 'thermal', label: 'Thermal', description: 'Colour look · not real heat', dataKey: '', solo: true },
     ],
   },
 ];
@@ -264,7 +268,7 @@ function LayerPanel({ data, activeLayers, setActiveLayers, isMobile, theme = 'co
   /** Switch a whole group at once — off if any are on, otherwise all on.
    *  Sub-layers keep their setting: they only say how their parent shows. */
   const toggleGroup = (layers: LayerDef[]) => {
-    const top = layers.filter(l => !l.parent);
+    const top = layers.filter(l => !l.parent && !l.solo);
     const anyOn = top.some(l => activeLayers[l.key]);
     if (!anyOn && top.some(l => l.key === 'terrain_elevation' || l.key === 'terrain_3d')) on3DModeSelected?.();
     setActiveLayers((prev: any) => {
