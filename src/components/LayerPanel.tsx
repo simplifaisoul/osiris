@@ -64,7 +64,7 @@ const LAYER_GROUPS: LayerGroupDef[] = [
       { key: 'wind_particles', label: 'Particles', description: 'The classic look · coloured by speed', dataKey: '', parent: 'wind' },
       { key: 'rain', label: 'Rain', description: 'RainViewer radar · every 10 min', dataKey: '' },
       { key: 'rain_controls', label: 'Time Controls', description: 'Last 2 hours · loop', dataKey: '', parent: 'rain' },
-      { key: 'temperature', label: 'Temperature', description: 'Open-Meteo · air temp · 2 m · 3-hourly', dataKey: '' },
+      { key: 'temperature', label: 'Temperature', description: 'NOAA GFS · air temp · 2 m · hourly', dataKey: '' },
     ],
   },
   {
@@ -126,6 +126,9 @@ const LAYER_GROUPS: LayerGroupDef[] = [
       { key: 'earthquakes', label: 'Earthquakes', dataKey: 'earthquakes' },
       { key: 'fires', label: 'Active Fires', dataKey: 'fires' },
       { key: 'weather', label: 'Severe Weather', dataKey: 'weather_events' },
+      { key: 'cyclones', label: 'Cyclone Tracks', description: 'GDACS · track and forecast cone', dataKey: '' },
+      { key: 'lightning', label: 'Lightning', description: 'NOAA · Americas and Pacific · 15 min', dataKey: '' },
+      { key: 'airspace', label: 'Restricted Airspace', description: 'FAA · US only', dataKey: '' },
     ],
   },
   {
