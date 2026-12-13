@@ -108,6 +108,8 @@ const LAYER_GROUPS: LayerGroupDef[] = [
       { key: 'sat_navigation', label: 'GPS / Navigation', dataKey: 'satellites', catKey: 'navigation' },
       { key: 'sat_earth', label: 'Earth Observation', dataKey: 'satellites', catKey: 'earth_obs' },
       { key: 'sat_science', label: 'Stations / Telescopes', dataKey: 'satellites', catKey: 'science' },
+      { key: 'launches', label: 'Rocket Launches', description: 'Launch Library · upcoming and recent', dataKey: '', solo: true },
+      { key: 'sat_passes', label: 'Satellite Passes', description: 'ISS, Tiangong, Hubble · next 48 h', dataKey: '', solo: true },
     ],
   },
   {
@@ -118,6 +120,7 @@ const LAYER_GROUPS: LayerGroupDef[] = [
       { key: 'cctv', label: 'CCTV Cameras', dataKey: 'cameras' },
       { key: 'cctv_previews', label: 'Live Previews', dataKey: '', parent: 'cctv' },
       { key: 'live_news', label: 'Live News Feeds', dataKey: 'live_feeds' },
+      { key: 'radio', label: 'World Radio', description: 'Radio Browser · tap a dot to listen', dataKey: '', solo: true },
     ],
   },
   {

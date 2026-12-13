@@ -31,6 +31,7 @@ import CctvPreviews, { type PreviewCamera } from '@/components/CctvPreviews';
 import MapControls from '@/components/MapControls';
 import HazardLayers from '@/components/HazardLayers';
 import VisionLooks from '@/components/VisionLooks';
+import ExploreLayers from '@/components/ExploreLayers';
 import WindBar from '@/components/WindBar';
 import RainBar from '@/components/RainBar';
 import { DOCK } from '@/components/TimeBox';
@@ -3963,6 +3964,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       {mapReady && <MapControls mapRef={mapRef} onInteract={onFollowInterrupt} />}
       {mapReady && <HazardLayers mapRef={mapRef} active={activeLayers} mapStyle={mapStyle} />}
       {mapReady && <VisionLooks mapRef={mapRef} active={activeLayers} onOff={onLayerOff} />}
+      {mapReady && <ExploreLayers mapRef={mapRef} active={activeLayers} />}
       {mapReady && (activeLayers.wind || activeLayers.rain) && (
         <div className={DOCK}>
           {activeLayers.wind && <WindBar mapRef={mapRef} controls={!!activeLayers.wind_controls} particles={!!activeLayers.wind_particles} onOff={() => onLayerOff?.('wind')} />}

@@ -18,7 +18,7 @@ const EMPTY = { type: 'FeatureCollection' as const, features: [] };
 const REFRESH_MS = 10 * 60_000;
 
 /** Under the place names, or under the day/night shade on satellite. */
-function beneath(map: MlMap): string | undefined {
+export function beneath(map: MlMap): string | undefined {
   const satellite = map.getLayer('satellite-layer') && map.getLayoutProperty('satellite-layer', 'visibility') !== 'none';
   const label = map.getStyle().layers.find(l => l.type === 'symbol' && /^places?$/.test(l['source-layer'] ?? ''))?.id;
   const before = satellite || !label ? 'day-night-fill' : label;
@@ -26,7 +26,7 @@ function beneath(map: MlMap): string | undefined {
 }
 
 /** Adds a spec's sources and layers, again after a base-map change. Returns the way to remove them. */
-function mount(map: MlMap, spec: Spec): () => void {
+export function mount(map: MlMap, spec: Spec): () => void {
   const ensure = () => {
     try {
       for (const [id, source] of Object.entries(spec.sources)) if (!map.getSource(id)) map.addSource(id, source);
@@ -45,7 +45,7 @@ function mount(map: MlMap, spec: Spec): () => void {
 }
 
 /** A popup of plain text lines, so feed text is never read as HTML. */
-function popupOn(map: MlMap, layer: string, lines: (p: Record<string, string>) => string[]): () => void {
+export function popupOn(map: MlMap, layer: string, lines: (p: Record<string, string>) => string[]): () => void {
   let popup: maplibregl.Popup | null = null;
   const onClick = (e: MapMouseEvent) => {
     if (!map.getLayer(layer)) return;
