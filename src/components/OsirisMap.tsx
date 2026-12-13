@@ -18,7 +18,7 @@ import { arrivalBeacons } from '@/lib/malware-intel';
 import { ALERT_KINDS, timeAgo, type AlertKind } from '@/lib/alert-digest';
 import {
   ago, CAMEO_ROOTS, compactNumber, compassPoint, countryName, esc, fireConfidence, firmsSatellite, firmsTime,
-  formatDuration, formatUtc, hostOf, magnitudeClass, placeName, popupCard, quakePlace, relativeTime, safeUrl, splitFigure, swapCard,
+  apiFeatureCard, formatDuration, formatUtc, hostOf, magnitudeClass, placeName, popupCard, quakePlace, relativeTime, safeUrl, splitFigure, swapCard,
   titleCase, toTime, toneWord, wireCards, type Fact, type Stat, type Tone,
 } from '@/lib/map-popup';
 import { MMI_COLORS, SCENE_COLOR, SCENE_LABEL, beachballDataUrl, faultType, mmiRoman, mmiWord, quakeVisual, sequenceChart, weatherScene, weatherVisual, type WeatherScene } from '@/lib/popup-visuals';
@@ -60,7 +60,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
  * vehicles defer to these, and to nothing else: the basemap, the night shade
  * and other fills are not click targets.
  */
-const CLICKABLE_LAYERS: ReadonlySet<string> = new Set(['conflict-icons','cctv-dots','eq-circles','fires-heat',
+const CLICKABLE_LAYERS = new Set<string>(['conflict-icons','cctv-dots','eq-circles','fires-heat',
   'gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots',
   'balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots',
   'sdk-sea','sdk-air','sdk-intel','malware-dots','cyber-heads','gdelt-events-dots',
@@ -600,7 +600,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'icon-allow-overlap': true,
         'text-field': ['get','label'],
         'text-size': ['interpolate',['linear'],['zoom'], 1,7, 4,9, 8,11],
-        'text-font': ['Noto Sans Bold'],
+        'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.4],
         'text-allow-overlap': false,
       }, paint: {
@@ -692,7 +692,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-opacity': ['interpolate',['linear'],['get','age'], 0,0.9, 1,0],
       }});
       map.addLayer({ id: 'malware-label', type: 'symbol', source: 'malware-nodes', minzoom: 5, layout: {
-        'text-field': ['get','malware'], 'text-size': 8, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['get','malware'], 'text-size': 8, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.5], 'text-max-width': 10, 'text-allow-overlap': false,
       }, paint: { 'text-color': '#D32F2F', 'text-halo-color': '#111', 'text-halo-width': 1.5, 'text-opacity': 0.85 }});
 
@@ -712,7 +712,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-width': 1.5, 'circle-stroke-color': '#333', 'circle-stroke-opacity': 0.9,
       }});
       map.addLayer({ id: 'cyber-labels', type: 'symbol', source: 'cyber-heads', minzoom: 3, layout: {
-        'text-field': ['get','malware'], 'text-size': 9, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['get','malware'], 'text-size': 9, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.5], 'text-max-width': 10, 'text-allow-overlap': false,
       }, paint: { 'text-color': ['match', ['get','status'], 'online', '#FF6D00', 'reported', '#FFAB40', '#8A8880'], 'text-halo-color': '#000', 'text-halo-width': 1.5, 'text-opacity': 0.85 }});
 
@@ -749,7 +749,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-width': 1.5, 'circle-stroke-color': '#000000', 'circle-stroke-opacity': 0.7,
       }});
       map.addLayer({ id: 'cf-outage-label', type: 'symbol', source: 'cf-outages', minzoom: 3, layout: {
-        'text-field': ['get','country_name'], 'text-size': 9, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['get','country_name'], 'text-size': 9, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.4], 'text-max-width': 12, 'text-allow-overlap': false,
       }, paint: { 'text-color': '#FFB300', 'text-halo-color': '#000', 'text-halo-width': 1.5, 'text-opacity': 0.85 }});
 
@@ -761,7 +761,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       }});
       map.addLayer({ id: 'cf-attack-label', type: 'symbol', source: 'cf-attacks', minzoom: 2, layout: {
         'text-field': ['concat',['get','country'],' ',['to-string',['get','share']],'%'],
-        'text-size': 9, 'text-font': ['Noto Sans Bold'],
+        'text-size': 9, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.6], 'text-allow-overlap': false,
       }, paint: { 'text-color': '#FF6B6B', 'text-halo-color': '#000', 'text-halo-width': 1.5, 'text-opacity': 0.9 }});
 
@@ -854,7 +854,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-width': 1.5, 'circle-stroke-color': '#E65100', 'circle-stroke-opacity': 0.4,
       }});
       map.addLayer({ id: 'choke-label', type: 'symbol', source: 'maritime-choke', minzoom: 3, layout: {
-        'text-field': ['get','name'], 'text-size': 10, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['get','name'], 'text-size': 10, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 2], 'text-max-width': 14, 'text-allow-overlap': false,
       }, paint: { 'text-color': '#E65100', 'text-halo-color': '#000', 'text-halo-width': 1, 'text-opacity': 0.9 }});
 
@@ -918,7 +918,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'text-field': ['case', ['>', ['get','stack'], 1],
           ['concat', ['get','place_name'], ' ·', ['to-string', ['get','stack']]],
           ['get','place_name']],
-        'text-size': 10, 'text-font': ['Noto Sans Bold'],
+        'text-size': 10, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.2], 'text-anchor': 'top', 'text-max-width': 12, 'text-allow-overlap': false,
       }, paint: { 'text-color': alertColor, 'text-halo-color': '#000', 'text-halo-width': 1.2, 'text-opacity': 0.9 }});
 
@@ -959,7 +959,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-width': 1.5, 'circle-stroke-color': '#ECEFF1', 'circle-stroke-opacity': 0.7,
       }});
       map.addLayer({ id: 'scan-targets-label', type: 'symbol', source: 'scan-targets', layout: {
-        'text-field': ['get', 'id'], 'text-size': 11, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['get', 'id'], 'text-size': 11, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 2], 'text-max-width': 14, 'text-allow-overlap': false,
       }, paint: { 'text-color': '#D32F2F', 'text-halo-color': '#000', 'text-halo-width': 1.5, 'text-opacity': 0.9 }});
 
@@ -1004,7 +1004,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         'circle-stroke-width': 1.5, 'circle-stroke-color': ['match', ['get','status'], 'DANGER','#D32F2F', 'WARNING','#E65100', '#7E57C2'], 'circle-stroke-opacity': 0.35,
       }});
       map.addLayer({ id: 'rad-label', type: 'symbol', source: 'radiation', minzoom: 5, layout: {
-        'text-field': ['concat', ['to-string', ['get','reading']], ' nSv/h'], 'text-size': 9, 'text-font': ['Noto Sans Bold'],
+        'text-field': ['concat', ['to-string', ['get','reading']], ' nSv/h'], 'text-size': 9, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
         'text-offset': [0, 1.5], 'text-allow-overlap': false,
       }, paint: { 'text-color': ['match', ['get','status'], 'DANGER','#D32F2F', 'WARNING','#E65100', '#7E57C2'], 'text-halo-color': '#000', 'text-halo-width': 1 }});
 
@@ -3611,7 +3611,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         layout: {
           'text-field': ['get', 'label'],
           'text-size': 11,
-          'text-font': ['Noto Sans Bold'],
+          'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
           'text-offset': [0, 1.6],
           'text-allow-overlap': true,
         },
@@ -3634,12 +3634,14 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         if (map.getLayer(`${sourceId}-line`)) map.removeLayer(`${sourceId}-line`);
         if (map.getLayer(`${sourceId}-circle`)) map.removeLayer(`${sourceId}-circle`);
         if (map.getSource(sourceId)) map.removeSource(sourceId);
+        ['fill', 'line', 'circle'].forEach(kind => CLICKABLE_LAYERS.delete(`${sourceId}-${kind}`));
       }
     });
     prevArcgisLayersRef.current = currentIds;
 
     currentLayers.forEach(layer => {
       const sourceId = `arcgis-${layer.id}`;
+      ['fill', 'line', 'circle'].forEach(kind => CLICKABLE_LAYERS.add(`${sourceId}-${kind}`));
       const c = layer.color || '#D4AF37';
       const o = layer.opacity ?? 0.8;
       if (!map.getSource(sourceId)) {
@@ -3648,12 +3650,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         // and maplibre fills an open path by closing it — which is what draws
         // the triangular wedges across a pipeline or railway dataset. Fill is
         // only ever meaningful for polygons.
-        map.addLayer({ id: `${sourceId}-fill`, type: 'fill', source: sourceId, filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': c, 'fill-opacity': o * 0.15, 'fill-outline-color': c } });
-        map.addLayer({ id: `${sourceId}-line`, type: 'line', source: sourceId, filter: ['match', ['geometry-type'], ['LineString', 'Polygon'], true, false], paint: { 'line-color': c, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 10, 1.4, 14, 2, 18, 3], 'line-opacity': o } });
+        map.addLayer({ id: `${sourceId}-fill`, type: 'fill', source: sourceId, filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false], paint: { 'fill-color': c, 'fill-opacity': o * 0.15, 'fill-outline-color': c } });
+        map.addLayer({ id: `${sourceId}-line`, type: 'line', source: sourceId, filter: ['match', ['geometry-type'], ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon'], true, false], paint: { 'line-color': c, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.6, 10, 1.4, 14, 2, 18, 3], 'line-opacity': o } });
         // A fixed radius does not survive a dense dataset: ~1.2k points at
         // city zoom merge into one blob. Scaling with zoom keeps them as
         // discrete stations when you are far out, and readable up close.
-        map.addLayer({ id: `${sourceId}-circle`, type: 'circle', source: sourceId, filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-color': c, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.5, 8, 2.5, 11, 4, 14, 6, 18, 9], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 0.4, 14, 1.2], 'circle-stroke-color': '#000', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.55, 12, 0.85] } });
+        map.addLayer({ id: `${sourceId}-circle`, type: 'circle', source: sourceId, filter: ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false], paint: { 'circle-color': c, 'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 1.5, 8, 2.5, 11, 4, 14, 6, 18, 9], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 0.4, 14, 1.2], 'circle-stroke-color': '#000', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0.55, 12, 0.85] } });
       } else {
         (map.getSource(sourceId) as maplibregl.GeoJSONSource).setData(layer.geojson);
         // Update paint properties for color/opacity changes
@@ -3672,6 +3674,46 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         }
       }
     });
+  }, [mapReady, arcgisLayers]);
+
+  // ── IMPORTED FEATURE CARD ──
+  // A click on an imported dot says what it is. Feeds arrive with their own
+  // field names, so apiFeatureCard reads the name and a few useful details
+  // from the properties. One handler for every imported layer also avoids a
+  // duplicate handler each time a layer is re-imported.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    const map = mapRef.current;
+    const layers = arcgisLayers || [];
+    if (!layers.length) return;
+    const byLayerId = new Map(layers.map(layer => [layer.id, layer]));
+
+    const onClick = (e: maplibregl.MapMouseEvent) => {
+      const rendered = layers.flatMap(layer => {
+        const base = `arcgis-${layer.id}`;
+        return [`${base}-circle`, `${base}-line`, `${base}-fill`].filter(id => map.getLayer(id));
+      });
+      if (!rendered.length) return;
+      const feature = map.queryRenderedFeatures(e.point, { layers: rendered })[0];
+      if (!feature) return;
+      const layerId = String(feature.layer.id).replace(/^arcgis-/, '').replace(/-(?:circle|line|fill)$/, '');
+      const layer = byLayerId.get(layerId);
+      if (!layer) return;
+      const coords: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+      popupRef.current?.remove();
+      popupRef.current = new maplibregl.Popup({ closeButton: true, maxWidth: '420px', offset: 14, focusAfterOpen: false })
+        .setLngLat(coords)
+        .setHTML(apiFeatureCard({
+          layerTitle: layer.title,
+          accent: layer.color || '#D4AF37',
+          properties: feature.properties as Record<string, unknown>,
+          coords,
+        }))
+        .addTo(map);
+    };
+
+    map.on('click', onClick);
+    return () => { map.off('click', onClick); };
   }, [mapReady, arcgisLayers]);
 
   // ── LIDAR TERRAIN (ArcGIS panel) ──

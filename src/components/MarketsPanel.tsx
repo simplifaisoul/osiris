@@ -53,7 +53,7 @@ const T = {
 
 /** One icon per function key, as RECON gives one to each tool. */
 const ICONS: Record<FunctionCode, ComponentType<{ className?: string; style?: CSSProperties }>> = {
-  WEI: LineChart, DEF: Shield, NRG: Droplets, CMDTY: Gem, FX: DollarSign, CRYPTO: Bitcoin, WATCH: Star, DON: DigitalDonMark,
+  WEI: LineChart, DEF: Shield, NRG: Droplets, CMDTY: Gem, FX: DollarSign, CRYPTO: Bitcoin, WATCH: Star, DON: DigitalDonMark, CVEN: BarChart3,
 };
 
 const SECTION_OF: Record<string, FunctionCode> = { indices: 'WEI', stocks: 'DEF', oil: 'NRG', commodities: 'CMDTY', fx: 'FX', crypto: 'CRYPTO' };
@@ -211,6 +211,54 @@ function SecurityTable({ groups, selected, watchlist, sort, onSort, onOpen, onSt
   );
 }
 
+/**
+ * Crypto venues: one row per exchange and pair. Unlike the terminal table this
+ * keeps SOURCE and TIME in view at every width, because the point of the view
+ * is to compare where a price came from and when.
+ */
+function VenueTable({ rows, now, selected, onPickPair }: {
+  rows: Quote[];
+  now: number;
+  selected: string | null;
+  onPickPair: (pair: 'BTC' | 'ETH') => void;
+}) {
+  return (
+    <div className="@container">
+      <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
+        <thead className="sticky top-0 z-10 bg-[var(--bg-panel-solid)]">
+          <tr className="text-[9px] tracking-wider text-left border-b border-[var(--border-secondary)] text-[var(--text-muted)]">
+            <th scope="col" className="font-normal py-1.5 pl-1">SOURCE</th>
+            <th scope="col" className="font-normal pr-2">PAIR</th>
+            <th scope="col" className="font-normal text-right pr-2">LAST</th>
+            <th scope="col" className="font-normal text-right pr-2">24H</th>
+            <th scope="col" className="font-normal text-right pl-2 pr-1">TIME · UTC</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(q => (
+            <tr
+              key={q.symbol}
+              onClick={() => onPickPair(q.name === 'ETH' ? 'ETH' : 'BTC')}
+              title={`Chart ${q.name}-USD`}
+              className="cursor-pointer odd:bg-white/[0.015] hover:bg-[var(--hover-accent)] transition-colors"
+              style={selected === `${q.name}-USD` ? { background: 'var(--hover-accent)', boxShadow: `inset 2px 0 0 ${T.accent}` } : undefined}
+            >
+              <td className="py-[4px] pl-1 pr-2 font-bold whitespace-nowrap" style={{ color: T.text }}>{q.exchange || '—'}</td>
+              <td className="py-[4px] pr-2 whitespace-nowrap" style={{ color: T.dim }}>{q.name}/{q.currency}</td>
+              <td className="py-[4px] text-right pr-2 whitespace-nowrap" style={{ color: T.text }}>{formatPrice(q)}</td>
+              <td className="py-[4px] text-right pr-2 whitespace-nowrap font-bold" style={{ color: moveColor(q.change_percent) }}>{formatMove(q.change_percent)}</td>
+              <td className="py-[4px] text-right pl-2 pr-1 whitespace-nowrap" style={{ color: T.dim }}>{tradeTime(q.time, now)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="px-1 pt-1.5 pb-1 text-[9px] font-mono leading-snug" style={{ color: T.faint }}>
+        Spot prices from each exchange&apos;s public API. The time is the exchange&apos;s last update, or when the price was read, in UTC.
+      </p>
+    </div>
+  );
+}
+
 export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [maximized, setMaximized] = useState(false);
@@ -239,6 +287,11 @@ export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) 
     [markets],
   );
   const bySymbol = useMemo(() => new Map(allQuotes.map(q => [q.symbol, q])), [allQuotes]);
+  /** Exchange spot prices. Kept apart from the terminal quotes: no chart, no watch, no spark. */
+  const venueQuotes = useMemo<Quote[]>(
+    () => (Array.isArray(markets.venues) ? markets.venues.filter((q: Quote) => Number.isFinite(q?.price)) : []),
+    [markets.venues],
+  );
   const feedLoaded = Boolean(markets.timestamp || markets.error);
 
   const breadth = useMemo(() => {
@@ -324,6 +377,10 @@ export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) 
     if (current.section === 'watch') {
       return [{ rows: sortQuotes(watchlist.map(s => bySymbol.get(s)).filter((q): q is Quote => !!q), sort.key, sort.asc) }];
     }
+    if (current.section === 'venues') {
+      const rows = [...venueQuotes].sort((a, b) => a.name.localeCompare(b.name) || (a.exchange || '').localeCompare(b.exchange || ''));
+      return rows.length ? [{ rows }] : [];
+    }
     const rows = allQuotes.filter(q => q.group === current.section);
     if (current.code === 'WEI' && sort.key === 'feed') {
       return WEI_REGIONS
@@ -336,8 +393,12 @@ export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) 
   const rowCount = groups.reduce((n, g) => n + g.rows.length, 0);
   const openCount = groups.reduce((n, g) => n + g.rows.filter(q => q.market_open).length, 0);
   const updated = markets.timestamp ? tradeTime(Date.parse(markets.timestamp) / 1000, now) : '—';
-  /* Full screen always has a chart up: the one loaded, else the first benchmark. */
-  const chartSymbol = selected ?? (maximized ? (bySymbol.has(PULSE[0].symbol) ? PULSE[0].symbol : allQuotes[0]?.symbol ?? null) : null);
+  /* Full screen always has a chart up. Crypto Exchanges opens on BTC; every
+     other view keeps the S&P 500 default. */
+  const defaultChart = current?.section === 'venues'
+    ? (bySymbol.has('BTC-USD') ? 'BTC-USD' : null)
+    : bySymbol.has(PULSE[0].symbol) ? PULSE[0].symbol : allQuotes[0]?.symbol ?? null;
+  const chartSymbol = selected ?? (maximized ? defaultChart : null);
   const chartQuote = chartSymbol ? bySymbol.get(chartSymbol) : undefined;
 
   /* ── The pieces, shared by both layouts ───────────────────── */
@@ -524,13 +585,17 @@ export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) 
       <div className="rounded-lg border border-[var(--border-secondary)] bg-black/20 overflow-hidden">
         <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-[var(--border-secondary)] text-[9px] font-mono tracking-wider">
           <span style={{ color: T.accent }}>{current?.title.toUpperCase()}</span>
-          {rowCount > 0 && current?.section !== 'crypto' && (
+          {rowCount > 0 && current?.section === 'venues' ? (
+            <span style={{ color: T.faint }}>{new Set(venueQuotes.map(q => q.exchange)).size} EXCHANGES · PUBLIC FEEDS</span>
+          ) : rowCount > 0 && current?.section !== 'crypto' ? (
             <span style={{ color: T.faint }}>{openCount ? <><span style={{ color: T.up }}>●</span> {openCount} OF {rowCount} TRADING</> : `${rowCount} · SESSIONS CLOSED`}</span>
-          )}
+          ) : null}
         </div>
         {rowCount > 0 ? (
           <div className="px-1 pb-1">
-            <SecurityTable groups={groups} selected={chartSymbol} watchlist={watchlist} sort={sort} onSort={onSort} onOpen={open} onStar={star} now={now} />
+            {current?.section === 'venues'
+              ? <VenueTable rows={groups[0]?.rows ?? []} now={now} selected={chartSymbol} onPickPair={pair => setSelected(`${pair}-USD`)} />
+              : <SecurityTable groups={groups} selected={chartSymbol} watchlist={watchlist} sort={sort} onSort={onSort} onOpen={open} onStar={star} now={now} />}
           </div>
         ) : (
           <div className="py-4 text-center text-[10px] font-mono tracking-wider" style={{ color: T.faint }}>
@@ -604,7 +669,7 @@ export default function MarketsPanel({ data, spaceWeather }: MarketsPanelProps) 
           {spaceWeather.solar_flares?.length > 0 && <> · flare {spaceWeather.solar_flares[0].class}</>}
         </span>
       ) : <span />}
-      <span className="shrink-0">YAHOO · NOAA</span>
+      <span className="shrink-0">YAHOO · EXCHANGES · NOAA</span>
     </div>
   );
 

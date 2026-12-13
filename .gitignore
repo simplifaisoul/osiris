@@ -67,3 +67,6 @@ scanner_backend_backup.js
 # Local checkouts of third-party tools; not part of this app
 /scratch/astra/
 /scratch/mast3r/
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

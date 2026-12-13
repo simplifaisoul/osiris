@@ -297,6 +297,114 @@ function cssColor(c: string): string {
   return /^#[0-9a-f]{3,8}$/i.test(c) || /^rgba?\([\d\s.,%]+\)$/i.test(c) ? c : '#D4AF37';
 }
 
+/**
+ * The card for a feature from an imported API layer. Every feed names its
+ * fields differently (`CARPARK_NAME`, `EVT_DESC`, `EventName`), so this reads
+ * the names the Perth catalogue uses, then falls back to the first plain
+ * string. A click on a dot should say what the dot is.
+ */
+export function apiFeatureCard(opts: {
+  layerTitle: string;
+  accent: string;
+  properties: Record<string, unknown> | null | undefined;
+  coords?: [number, number];
+}): string {
+  const p = opts.properties ?? {};
+  const value = (key: string): string => {
+    const v = p[key];
+    if (v == null || typeof v === 'object') return '';
+    if (typeof v === 'number' && v >= 1e12 && v < 4e12) return formatUtc(v);
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return formatUtc(v);
+    return String(v).replace(/\s+/g, ' ').trim();
+  };
+
+  const used = new Set<string>();
+  let title = '';
+  for (const key of ['CARPARK_NAME', 'EventName', 'EVT_DESC', 'RESTRICT_TYPE', 'STREET_LOCATION', 'LocalRoadName', 'Road', 'name', 'Name', 'NAME', 'title', 'Title', 'label']) {
+    const t = value(key);
+    if (t) { title = t; used.add(key); break; }
+  }
+  if (!title) {
+    const camera = value('CAMERA_NUM');
+    if (camera) { title = `Camera ${camera}`; used.add('CAMERA_NUM'); }
+  }
+  if (!title) {
+    for (const key of Object.keys(p)) {
+      if (/^(objectid|fid|id|globalid)$/i.test(key)) continue;
+      const t = value(key);
+      if (t && t.length <= 90 && !/^https?:/i.test(t)) { title = t; used.add(key); break; }
+    }
+  }
+  if (!title) title = 'Map feature';
+
+  let subtitle = '';
+  for (const key of ['PROPERTY_ADDRESS', 'Address', 'ADDRESS', 'Suburb', 'LOCATION', 'RESTRICT_DESC']) {
+    if (used.has(key)) continue;
+    const t = value(key);
+    if (t) { subtitle = t; used.add(key); break; }
+  }
+
+  const fields: Array<[key: string, label: string, unit?: string, wide?: boolean]> = [
+    ['EVT_STYLE', 'Type'],
+    ['EventType', 'Type'],
+    ['WorkType', 'Work'],
+    ['EVT_STATUS', 'Status'],
+    ['SCHEDULE', 'Schedule', undefined, true],
+    ['DIRECTION_BOUND', 'Direction'],
+    ['BETWEEN_STREET1', 'From'],
+    ['BETWEEN_STREET2', 'To'],
+    ['AVE_WEEKDAY_TRAFFIC', 'Weekday traffic'],
+    ['ADT', 'Daily average'],
+    ['COUNT_YEAR', 'Count year'],
+    ['CAR_BAYS', 'Bays'],
+    ['ACROD_BAYS', 'Accessible bays'],
+    ['MC_BAYS', 'Motorcycle bays'],
+    ['DURATION', 'Max stay', 'min'],
+    ['SPEED_LIMIT', 'Speed limit', 'km/h'],
+    ['DateTimeSt', 'Starts'],
+    ['DateStarte', 'Starts'],
+    ['EVT_START', 'Starts'],
+    ['DateTimeEn', 'Ends'],
+    ['EstimatedC', 'Ends'],
+    ['EVT_FINISH', 'Ends'],
+    ['TrafficImp', 'Traffic', undefined, true],
+    ['LocalRoadN', 'Location'],
+    ['callsign', 'Callsign'],
+    ['flag', 'Flag'],
+    ['mmsi', 'MMSI'],
+    ['sog', 'Speed', 'kn'],
+    ['length', 'Length', 'm'],
+    ['seen', 'Last seen'],
+    ['EventDescr', 'Details', undefined, true],
+    ['Descriptio', 'Details', undefined, true],
+  ];
+
+  const facts: Fact[] = [];
+  for (const [key, label, unit, wide] of fields) {
+    if (facts.length >= 5) break;
+    if (used.has(key)) continue;
+    const v = value(key);
+    if (!v) continue;
+    facts.push({ label, value: unit ? `${v} ${unit}` : v, wide });
+  }
+
+  const actions: Action[] = [];
+  const url = value('URL');
+  if (url) actions.push({ label: 'Details', href: url });
+  const more = value('SeeMoreUrl');
+  if (more) actions.push({ label: 'More information', href: more });
+
+  return popupCard({
+    accent: opts.accent,
+    kind: opts.layerTitle.toUpperCase(),
+    title,
+    subtitle: subtitle || undefined,
+    facts,
+    actions: actions.length ? actions : undefined,
+    coords: opts.coords,
+  });
+}
+
 /** "45 min", "3 h 20 min", "2 d 4 h"; '' when either end is missing or the span is negative. */
 export function formatDuration(start: unknown, end: unknown = Date.now()): string {
   const a = toTime(start);

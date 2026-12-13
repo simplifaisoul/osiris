@@ -157,7 +157,7 @@ export function attachTransit(map: MlMap, opts: TransitLayerOptions): () => void
     paint: { 'line-color': modeColor, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 15, 4], 'line-opacity': 0.75 } });
   map.addLayer(vehicleLayer);
   map.addLayer({ id: 'transit-label', type: 'symbol', source: SRC_LABELS, minzoom: LABEL_ZOOM, layout: {
-    'text-field': ['get', 'label'], 'text-size': 9, 'text-font': ['Noto Sans Bold'],
+    'text-field': ['get', 'label'], 'text-size': 9, 'text-font': ['Open Sans Bold', 'Noto Sans Bold'],
     'text-offset': [0, 1.35], 'text-allow-overlap': false,
   }, paint: { 'text-color': modeColor, 'text-halo-color': '#000', 'text-halo-width': 1.2 } });
 

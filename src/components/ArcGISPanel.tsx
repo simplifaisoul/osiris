@@ -25,6 +25,7 @@ import {
   Mountain,
 } from 'lucide-react';
 import LidarPanel from '@/components/lidar/LidarPanel';
+import ApiSourcesPanel from './ApiSourcesPanel';
 import { useLidar, setTab } from '@/lib/lidar/store';
 
 /* ═══════════════════════════════════════════════════════════════
@@ -201,8 +202,8 @@ export default function ArcGISPanel({
   const totalFeatures = Object.values(featureCounts).reduce((a, b) => a + b, 0);
 
   const tabs = (
-    <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/40 p-0.5 shrink-0" role="tablist">
-      {([['layers', 'Intel layers', Database], ['terrain', 'Terrain · Lidar', Mountain]] as const).map(([id, text, Icon]) => (
+    <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/10 bg-black/40 p-0.5 shrink-0" role="tablist">
+      {([['layers', 'Intel', Database], ['apis', 'Any API', Globe], ['terrain', 'Terrain', Mountain]] as const).map(([id, text, Icon]) => (
         <button
           key={id}
           role="tab"
@@ -222,6 +223,20 @@ export default function ArcGISPanel({
       <div className="flex flex-col gap-3 h-full">
         {tabs}
         <LidarPanel mapBounds={mapBounds} onSatellite={onSatellite} onFlyTo={onFlyTo} />
+      </div>
+    );
+  }
+
+  if (tab === 'apis') {
+    return (
+      <div className="flex flex-col gap-3 h-full">
+        {tabs}
+        <ApiSourcesPanel
+          importedLayers={importedLayers}
+          onImportLayer={onImportLayer}
+          onRemoveLayer={onRemoveLayer}
+          onUpdateLayer={onUpdateLayer}
+        />
       </div>
     );
   }
@@ -269,7 +284,8 @@ export default function ArcGISPanel({
           <div className="flex flex-col gap-1 max-h-[220px] overflow-y-auto styled-scrollbar">
             <AnimatePresence>
               {importedLayers.map((layer) => {
-                const count = featureCounts[layer.id];
+                const count = featureCounts[layer.id]
+                  ?? (Array.isArray(layer.geojson?.features) ? layer.geojson.features.length : 0);
                 const isExpanded = expandedLayerId === layer.id;
                 return (
                   <motion.div

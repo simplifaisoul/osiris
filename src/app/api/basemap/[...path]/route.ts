@@ -3,8 +3,9 @@ import style from '@/lib/basemap/dark-matter.json';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
- * OpenStreetMap world map, from our own tile server (Martin), kept on a
- * private network. Cloudflare caches what this route answers.
+ * OpenStreetMap world map. Tiles come from our own Martin tile server, or
+ * from public URL templates where no server can run. Cloudflare caches what
+ * this route answers.
  *
  * GET /api/basemap/style                          the map style
  * GET /api/basemap/tiles/{tileset}/{z}/{x}/{y}    a vector tile
@@ -13,8 +14,14 @@ import style from '@/lib/basemap/dark-matter.json';
  *
  * BASEMAP_URL is the tile server and BASEMAP_TILESET the world map on it.
  * Tile addresses carry the tileset, so a new world map gets new addresses and
- * every tile can be cached for a year. Both are required: without them every
- * request here answers 503, and the map has no basemap.
+ * every tile can be cached for a year.
+ *
+ * Or set BASEMAP_TILES_URL, BASEMAP_FONTS_URL and BASEMAP_SPRITE_URL to use
+ * public sources instead. No Martin server is needed then: the tile template
+ * supplies every tile, and BASEMAP_TILESET only names the path this app
+ * serves (it defaults to protomaps). These settings take precedence over
+ * BASEMAP_URL. Without a tile source every request here answers 503, and the
+ * map has no basemap.
  */
 export const dynamic = 'force-dynamic';
 
@@ -22,16 +29,46 @@ const YEAR = 'public, max-age=31536000, immutable';
 const MONTH = 'public, max-age=2592000';
 const SHORT = 'public, max-age=60';
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+/** Addresses only a proxy or this machine can reach: the public origin has to come from a proxy header. */
+const PRIVATE_HOST = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d{1,5})?$/i;
 const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
 const SPRITE = /^sprite(@2x)?\.(json|png)$/;
+/** The stack the public font source serves in place of Noto Sans Bold alone. */
+const BOLD_FALLBACK = 'Open Sans Bold,Noto Sans Bold';
 
-/** This site's address as visitors see it. Only Host is read: Cloudflare sets it, and a forwarded header could be forged into the cached style. */
+/** The public origin in a browser's Referer; null when absent or not public. */
+function refererOrigin(req: Request): string | null {
+  try {
+    const url = new URL(req.headers.get('referer') ?? '');
+    return /^https?:$/.test(url.protocol) && HOST.test(url.host) && !PRIVATE_HOST.test(url.host) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This site's address as visitors see it. A proxy that reaches this app on a private address passes the visitor's host in x-forwarded-host, or only in the page's Referer, so a preview or a container router gets public URLs. A public Host keeps those headers untrusted: they could be forged into the cached style. */
 function publicOrigin(req: Request): string {
   const host = req.headers.get('host') ?? '';
+  if (PRIVATE_HOST.test(host)) {
+    const forwarded = (req.headers.get('x-forwarded-host') ?? '').split(',')[0].trim();
+    if (HOST.test(forwarded) && !PRIVATE_HOST.test(forwarded)) return `https://${forwarded}`;
+    const referer = refererOrigin(req);
+    if (referer) return referer;
+  }
   if (LOCAL_HOST.test(host)) return `http://${host}`;
   return `https://${HOST.test(host) ? host : 'osirisai.live'}`;
+}
+
+/**
+ * A public upstream for hosting, where no tile server can run. Each is a URL
+ * template. A value that is not http(s) or lacks a required placeholder is
+ * ignored; a tile template is required before the others are used.
+ */
+function upstream(value: string | undefined, placeholders: string[]): string {
+  const url = value?.trim() ?? '';
+  return /^https?:\/\//.test(url) && placeholders.every(p => url.includes(p)) ? url : '';
 }
 
 const MAX_ZOOM = style.sources.protomaps.maxzoom;
@@ -85,21 +122,37 @@ async function relay(url: string, contentType: string, cache: string): Promise<R
 }
 
 const notFound = () => new NextResponse(null, { status: 404, headers: { 'Cache-Control': SHORT } });
+const missingSource = (name: string) => NextResponse.json(
+  { error: `No source for this basemap asset: set ${name} (see .env.example).` },
+  { status: 503, headers: { 'Cache-Control': 'no-store' } },
+);
 
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const path = (await params).path.map(part => { try { return decodeURIComponent(part); } catch { return ''; } });
   const server = process.env.BASEMAP_URL?.trim().replace(/\/+$/, '');
-  const tileset = process.env.BASEMAP_TILESET?.trim() ?? '';
-  const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
+  const namedTileset = process.env.BASEMAP_TILESET?.trim() ?? '';
+  /* Optional public upstreams for hosting. With these set, the app still owns
+     every URL the map asks for, but fetches the bytes from a public source. */
+  const tilesTemplate = upstream(process.env.BASEMAP_TILES_URL, ['{z}', '{x}', '{y}']);
+  const fontsTemplate = upstream(process.env.BASEMAP_FONTS_URL, ['{fontstack}', '{range}']);
+  const spriteBase = upstream(process.env.BASEMAP_SPRITE_URL, []);
+  // A public tile template is a complete tile source on its own: no server is needed.
+  const martin = !!server && /^https?:\/\//.test(server) && TILESET.test(namedTileset);
+  const configured = martin || !!tilesTemplate;
+  /* The tileset is a path this app serves, not an upstream name. It defaults
+     when only public upstreams are set, so they need no placeholder value. */
+  const tileset = TILESET.test(namedTileset) ? namedTileset : 'protomaps';
 
   if (!configured) {
     return NextResponse.json(
-      { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },
+      { error: 'No basemap is set up: set BASEMAP_URL and BASEMAP_TILESET, or BASEMAP_TILES_URL (see .env.example).' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
   if (path.length === 1 && path[0] === 'style') {
-    return new NextResponse(styleFor(publicOrigin(req), tileset, await tilesetMaxzoom(server, tileset)), {
+    // With public tiles there is no Martin TileJSON to ask: use the style's own range.
+    const maxzoom = tilesTemplate ? MAX_ZOOM : await tilesetMaxzoom(server!, tileset);
+    return new NextResponse(styleFor(publicOrigin(req), tileset, maxzoom), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
     });
   }
@@ -109,17 +162,33 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     const [set, ...zxy] = rest;
     const [z, x, y] = zxy.map(n => (/^\d{1,8}$/.test(n) ? Number(n) : -1));
     if (!TILESET.test(set) || z < 0 || z > MAX_ZOOM || x < 0 || y < 0 || x >= 2 ** z || y >= 2 ** z) return notFound();
-    return relay(`${server}/${set}/${z}/${x}/${y}`, 'application/x-protobuf', YEAR);
+    const url = tilesTemplate
+      ? tilesTemplate.replaceAll('{tileset}', encodeURIComponent(set)).replaceAll('{z}', String(z)).replaceAll('{x}', String(x)).replaceAll('{y}', String(y))
+      : `${server}/${set}/${z}/${x}/${y}`;
+    return relay(url, 'application/x-protobuf', YEAR);
   }
   if (kind === 'fonts' && rest.length === 2) {
     const [stack, range] = rest;
     const m = /^(\d{1,5})-(\d{1,5})$/.exec(range);
     if (!FONTSTACK.test(stack) || !m || Number(m[1]) % 256 !== 0 || Number(m[2]) !== Number(m[1]) + 255 || Number(m[2]) > 65535) return notFound();
-    return relay(`${server}/font/${encodeURIComponent(stack)}/${range}`, 'application/x-protobuf', MONTH);
+    if (!fontsTemplate && !server) return missingSource('BASEMAP_FONTS_URL');
+    const fontUrl = (name: string) => fontsTemplate
+      ? fontsTemplate.replaceAll('{fontstack}', encodeURIComponent(name)).replaceAll('{range}', range)
+      : `${server}/font/${encodeURIComponent(name)}/${range}`;
+    const res = await relay(fontUrl(stack), 'application/x-protobuf', MONTH);
+    /* CARTO serves no Noto Sans Bold on its own, but serves it after Open Sans
+       Bold. A style that asks for Noto Sans Bold alone still gets glyphs. */
+    if (res.status === 404 && stack === 'Noto Sans Bold') {
+      return relay(fontUrl(BOLD_FALLBACK), 'application/x-protobuf', MONTH);
+    }
+    return res;
   }
   if (kind && SPRITE.test(kind) && rest.length === 0) {
+    if (!spriteBase && !server) return missingSource('BASEMAP_SPRITE_URL');
     const [, retina, ext] = SPRITE.exec(kind)!;
-    return relay(`${server}/sprite/osiris${retina ?? ''}.${ext}`, ext === 'png' ? 'image/png' : 'application/json', MONTH);
+    // The setting is the sheet's base name; the density and extension are added here.
+    const base = spriteBase || `${server}/sprite/osiris`;
+    return relay(`${base}${retina ?? ''}.${ext}`, ext === 'png' ? 'image/png' : 'application/json', MONTH);
   }
   return notFound();
 }

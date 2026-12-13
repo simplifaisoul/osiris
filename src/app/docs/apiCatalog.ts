@@ -246,8 +246,9 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/markets',
         method: 'GET',
-        summary: 'Defence-sector equities and commodities.',
-        returns: ['stocks', 'timestamp'],
+        summary: 'Global market quotes, plus BTC and ETH spot prices from public exchanges.',
+        returns: ['indices', 'stocks', 'oil', 'commodities', 'crypto', 'fx', 'venues', 'scm_alerts', 'count', 'timestamp'],
+        notes: 'Quotes come from Yahoo Finance. `venues` holds BTC and ETH spot prices from Coinbase, Kraken, Bitstamp, KuCoin, MEXC and HTX, each with its source and last-update time. None of them needs a key.',
       },
       {
         path: '/api/crypto',
@@ -340,6 +341,16 @@ export const API_GROUPS: ApiGroup[] = [
           { name: 'bbox', desc: 'Bounding box filter, `minLng,minLat,maxLng,maxLat`.' },
         ],
         returns: ['…feature collection'],
+      },
+      {
+        path: '/api/sources',
+        method: 'GET',
+        summary: 'Reads any public JSON or GeoJSON URL as map points.',
+        params: [
+          { name: 'url', required: true, desc: 'Public http(s) address of a JSON or GeoJSON document.', example: 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson' },
+        ],
+        returns: ['geojson', 'count', 'url'],
+        notes: 'GeoJSON is kept as it is. A JSON array, or a list under features/results/data/items/…, becomes points from `lat`/`lng`, `latitude`/`longitude`, `y`/`x`, `location.*`, `latlng`, or a GeoJSON `[lng, lat]` pair. Private addresses are refused, answers are capped at 8 MB and 5,000 features, and callers are limited to 30 requests a minute.',
       },
       {
         path: '/api/proxy-tiles',
