@@ -315,7 +315,8 @@ export const API_GROUPS: ApiGroup[] = [
         path: '/api/maritime',
         method: 'GET',
         summary: 'Ports, chokepoints, and vessel positions.',
-        returns: ['ports', 'chokepoints', 'ships', 'total_ports', 'total_chokepoints', 'total_ships', 'timestamp'],
+        returns: ['ports', 'chokepoints', 'ships', 'ais', 'total_ports', 'total_chokepoints', 'total_ships', 'timestamp'],
+        notes: 'Vessel positions need AIS_API_KEY on the server (free from aisstream.io) and a long-lived server process to hold the stream open. Without a key the ports and chokepoints still return, with ships empty. The `ais` object says which case applies: `state` is `not_configured`, `connecting`, `quiet` (feed on, no positions cached) or `live`, with `configured`, `connected`, `last_message_at` and a plain-language `note`.',
         env: ['AIS_API_KEY'],
       },
       {

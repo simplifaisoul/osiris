@@ -81,7 +81,7 @@ const LAYER_GROUPS: LayerGroupDef[] = [
     fullLabel: 'MARITIME',
     icon: Ship,
     layers: [
-      { key: 'maritime', label: 'Maritime / Naval', dataKey: 'maritime_ships,maritime_ports,maritime_chokepoints' },
+      { key: 'maritime', label: 'Maritime / Naval', description: 'Ports, chokepoints and live vessel positions when AIS is on', dataKey: 'maritime_ships,maritime_ports,maritime_chokepoints' },
       { key: 'sdk_sea', label: 'Maritime Lines', dataKey: 'sdk_entities' },
     ],
   },
@@ -111,8 +111,8 @@ const LAYER_GROUPS: LayerGroupDef[] = [
     fullLabel: 'SURVEILLANCE',
     icon: Camera,
     layers: [
-      { key: 'cctv', label: 'CCTV Cameras', dataKey: 'cameras' },
-      { key: 'cctv_previews', label: 'Live Previews', dataKey: '', parent: 'cctv' },
+      { key: 'cctv', label: 'CCTV Cameras', description: 'Click a dot to open its feed', dataKey: 'cameras' },
+      { key: 'cctv_previews', label: 'Live Previews', description: 'Live tiles appear at street zoom (13+)', dataKey: '', parent: 'cctv' },
       { key: 'live_news', label: 'Live News Feeds', dataKey: 'live_feeds' },
     ],
   },
