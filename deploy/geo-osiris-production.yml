@@ -28,7 +28,7 @@ services:
       - geo-osiris_default
 
   geo-admin:
-    image: ghcr.io/osviel91/geo-osiris-admin@sha256:c90bb16ea18b7ca6d4715e13cf9aaae0ecf00e38d2c0fb63d5d6216e320d6979
+    image: ghcr.io/osviel91/geo-osiris-admin@sha256:a7b56e2c52c47f0f765a886f361b4923b02d2255c69de28b9329d721f1099c6a
     platform: linux/amd64
     container_name: osiris-geo-admin
     restart: unless-stopped
