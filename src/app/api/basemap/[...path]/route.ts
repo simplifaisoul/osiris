@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
+import { fallbackStyle } from '@/lib/basemap/fallback-style';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
@@ -13,8 +14,13 @@ import style from '@/lib/basemap/dark-matter.json';
  *
  * BASEMAP_URL is the tile server and BASEMAP_TILESET the world map on it.
  * Tile addresses carry the tileset, so a new world map gets new addresses and
- * every tile can be cached for a year. Both are required: without them every
- * request here answers 503, and the map has no basemap.
+ * every tile can be cached for a year.
+ *
+ * When either is missing, /api/basemap/style answers with a dark fallback
+ * style over OpenFreeMap's keyless public tiles (lib/basemap/fallback-style.ts),
+ * so a deployment with no tile server of its own still draws the Earth. The
+ * fallback's tiles and fonts load straight from OpenFreeMap, not through this
+ * route. Set BASEMAP_FALLBACK=off to get the old 503 instead.
  */
 export const dynamic = 'force-dynamic';
 
@@ -93,10 +99,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
 
   if (!configured) {
-    return NextResponse.json(
-      { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } },
-    );
+    if (process.env.BASEMAP_FALLBACK?.trim().toLowerCase() === 'off') {
+      return NextResponse.json(
+        { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    // No tile server of our own: the keyless OpenFreeMap fallback. Only the style comes through here.
+    if (path.length === 1 && path[0] === 'style') {
+      return new NextResponse(JSON.stringify(fallbackStyle), {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60, s-maxage=300' },
+      });
+    }
+    return notFound();
   }
   if (path.length === 1 && path[0] === 'style') {
     return new NextResponse(styleFor(publicOrigin(req), tileset, await tilesetMaxzoom(server, tileset)), {
