@@ -2,7 +2,7 @@ name: geo-osiris
 
 services:
   geo-api:
-    image: ghcr.io/osviel91/geo-osiris-api@sha256:7f31256ccd3187574d207ce51eee707a614a060a8a5332c280bbccdf48b4c2e6
+    image: ghcr.io/osviel91/geo-osiris-api@sha256:0d39deafdba7a6a82974d793a71f011045c0ac7859512ef66d72c56c94ee58e4
     platform: linux/amd64
     container_name: osiris-geo-api
     restart: unless-stopped
@@ -28,7 +28,7 @@ services:
       - geo-osiris_default
 
   geo-admin:
-    image: ghcr.io/osviel91/geo-osiris-admin@sha256:96271b229c1498bf61c9da641fb48530018efb4a247f41c307991dbcade16e73
+    image: ghcr.io/osviel91/geo-osiris-admin@sha256:bdebe6d1b16429329d9588d81a47b83f9b29e2bd57dc1e87d5478a9bf9dd5372
     platform: linux/amd64
     container_name: osiris-geo-admin
     restart: unless-stopped
@@ -101,7 +101,7 @@ services:
       - geo-internal
 
   geo-publisher:
-    image: ghcr.io/osviel91/geo-osiris-publisher@sha256:e128b359da2e309b8b0eb96df10e303c37c9f4da428ec528fd04c67f0865757c
+    image: ghcr.io/osviel91/geo-osiris-publisher@sha256:84b3f59f26b1d67dfa53064d48692dd168ffb16b2e640845318b31ae853d0610
     platform: linux/amd64
     container_name: osiris-geo-publisher
     restart: unless-stopped
