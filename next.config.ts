@@ -23,8 +23,13 @@ const nextConfig: NextConfig = {
      move the code away from the engine, so it stays a package, and the
      standalone build is told to bring the two engine files along. */
   serverExternalPackages: ['ws', 'onnxruntime-web'],
+  /* Only the routes that run forecasts (and so may look through cameras) need
+     the engine files. Listing them on every /api/** route copied the
+     WebAssembly engine into ~55 functions and exhausted Vercel's Functions
+     Storage. If a new route starts forecasts, add it here. */
   outputFileTracingIncludes: {
-    '/api/**': ['./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm'],
+    '/api/oi/**': ['./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm'],
+    '/api/mcp': ['./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs', './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm'],
   },
   transpilePackages: ['react-map-gl', 'mapbox-gl', 'maplibre-gl'],
   // Type errors block the build again. They were suppressed while 17 stood
