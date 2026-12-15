@@ -6,6 +6,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Minus, Plus } from '
 import type { Map as MlMap } from 'maplibre-gl';
 import { createMapCameraControls, type CameraMove } from '@/lib/map-camera-controls';
 import TempLayer from '@/components/TempLayer';
+import { attachAircraftFollow } from '@/lib/aircraft-follow';
 
 interface MapControlsProps {
   mapRef: React.RefObject<MlMap | null>;
@@ -38,6 +39,13 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
       window.removeEventListener('blur', controls.release);
       document.removeEventListener('visibilitychange', onHidden);
     };
+  }, [mapRef]);
+
+  // The selected aircraft's 3D and cockpit views fly this map's camera; the card picks one.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    return attachAircraftFollow(map);
   }, [mapRef]);
 
   const step = useCallback((move: CameraMove) => controller.current?.step(move), []);

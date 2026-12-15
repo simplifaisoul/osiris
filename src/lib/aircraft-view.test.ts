@@ -1,0 +1,163 @@
+import { describe, it, expect } from 'vitest';
+import {
+  approachPose, blendPlans, chasePlan, cockpitPlan, flightPathDeg, lerpAngleDeg, planCamera, poseAt, yawForHeading,
+  type AircraftPose, type AircraftViewState,
+} from './aircraft-view';
+
+const state = (over: Partial<AircraftViewState> = {}): AircraftViewState => ({
+  icao24: '4bc88a', callsign: 'TEST1', lng: 10, lat: 50, altM: 10_000, trackDeg: 90, gsKt: 450,
+  vertRateFpm: 0, onGround: false, typeCode: 'A20N', helicopter: false, live: true, receivedAt: 1000, ...over,
+});
+const pose = (over: Partial<AircraftPose> = {}): AircraftPose => ({ lng: 10, lat: 50, altM: 10_000, headingDeg: 90, ...over });
+
+/** Metres per pixel at a zoom and latitude, as MapLibre has it. */
+const mPerPx = (zoom: number, lat: number) => (40_075_016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
+const metresBetween = (a: { lng: number; lat: number }, b: { lng: number; lat: number }) => {
+  const k = (Math.PI / 180) * 6_371_008.8;
+  return Math.hypot((a.lng - b.lng) * k * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * k);
+};
+
+describe('poseAt', () => {
+  it('carries the aircraft on along its track', () => {
+    const p = poseAt(state(), 1000 + 4000);
+    // 450 kt for 4 s is 926 m east.
+    expect(metresBetween(p, { lng: 10, lat: 50 })).toBeGreaterThan(900);
+    expect(metresBetween(p, { lng: 10, lat: 50 })).toBeLessThan(950);
+    expect(p.lng).toBeGreaterThan(10);
+  });
+
+  it('holds still after a long wait rather than guessing', () => {
+    const a = poseAt(state(), 1000 + 8000);
+    const b = poseAt(state(), 1000 + 60_000);
+    expect(b.lng).toBeCloseTo(a.lng, 9);
+  });
+
+  it('climbs by the reported rate and never goes below the ground', () => {
+    expect(poseAt(state({ vertRateFpm: 1200 }), 1000 + 5000).altM).toBeGreaterThan(10_000);
+    expect(poseAt(state({ altM: 20, vertRateFpm: -3000 }), 1000 + 5000).altM).toBe(0);
+  });
+
+  it('does not move an aircraft on the ground', () => {
+    const p = poseAt(state({ onGround: true, altM: 0 }), 1000 + 5000);
+    expect(p.lng).toBe(10);
+    expect(p.altM).toBe(0);
+  });
+});
+
+describe('flightPathDeg', () => {
+  it('is level when cruising and positive in a climb', () => {
+    expect(flightPathDeg(state())).toBe(0);
+    expect(flightPathDeg(state({ vertRateFpm: 2000 }))).toBeGreaterThan(2);
+    expect(flightPathDeg(state({ vertRateFpm: -2000 }))).toBeLessThan(-2);
+  });
+  it('ignores slow speeds and the ground', () => {
+    expect(flightPathDeg(state({ gsKt: 10, vertRateFpm: 2000 }))).toBe(0);
+    expect(flightPathDeg(state({ onGround: true, vertRateFpm: 2000 }))).toBe(0);
+  });
+});
+
+describe('planCamera', () => {
+  it('puts MapLibre\'s camera at the requested height and ground distance', () => {
+    const plan = planCamera({ lng: 10, lat: 50, altM: 3000, bearingDeg: 90, pitchDeg: 70, viewportH: 800 });
+    // The camera sits 1.5 viewport heights from the centre, along the view direction.
+    const dist = 1.5 * 800 * mPerPx(plan.zoom, 50);
+    expect(dist * Math.cos((70 * Math.PI) / 180)).toBeCloseTo(3000, -1);
+    expect(metresBetween(plan.center, { lng: 10, lat: 50 })).toBeCloseTo(dist * Math.sin((70 * Math.PI) / 180), -1);
+    expect(plan.center.lng).toBeGreaterThan(10);
+    expect(plan.bearing).toBe(90);
+  });
+
+  it('zooms out as the camera goes up', () => {
+    const low = planCamera({ lng: 0, lat: 0, altM: 500, bearingDeg: 0, pitchDeg: 60, viewportH: 800 });
+    const high = planCamera({ lng: 0, lat: 0, altM: 5000, bearingDeg: 0, pitchDeg: 60, viewportH: 800 });
+    expect(low.zoom).toBeGreaterThan(high.zoom);
+  });
+
+  it('never tilts past the map\'s limit or zooms outside its range', () => {
+    const p = planCamera({ lng: 0, lat: 0, altM: 1, bearingDeg: 725, pitchDeg: 120, viewportH: 800 });
+    expect(p.pitch).toBe(85);
+    expect(p.bearing).toBe(5);
+    expect(p.zoom).toBeLessThanOrEqual(22);
+  });
+});
+
+describe('cockpitPlan', () => {
+  it('looks along the heading, a little below the horizon, from the aircraft', () => {
+    const plan = cockpitPlan(pose(), 0, 800);
+    expect(plan.bearing).toBe(90);
+    expect(plan.pitch).toBeCloseTo(83, 5);
+    // The camera is at the aircraft: the centre is ahead by altitude × tan(pitch).
+    const cam = 1.5 * 800 * mPerPx(plan.zoom, 50);
+    expect(cam * Math.cos((83 * Math.PI) / 180)).toBeCloseTo(10_003, -2);
+  });
+
+  it('tilts up in a climb and down in a descent', () => {
+    expect(cockpitPlan(pose(), 8, 800).pitch).toBeGreaterThan(cockpitPlan(pose(), 0, 800).pitch);
+    expect(cockpitPlan(pose(), -8, 800).pitch).toBeLessThan(cockpitPlan(pose(), 0, 800).pitch);
+  });
+});
+
+describe('chasePlan', () => {
+  it('looks at the aircraft from behind and above', () => {
+    const plan = chasePlan(pose(), 376, 800);
+    expect(plan.bearing).toBe(90);
+    const cam = 1.5 * 800 * mPerPx(plan.zoom, 50);
+    const altitude = cam * Math.cos((plan.pitch * Math.PI) / 180);
+    expect(altitude).toBeGreaterThan(10_000);
+    // The view axis meets the aircraft's height at the aircraft: back and up are in the ratio of the tilt.
+    const back = 3 * 376;
+    const up = altitude - 10_000;
+    expect(Math.atan2(up, back)).toBeCloseTo((90 - plan.pitch) * (Math.PI / 180), 2);
+  });
+
+  it('keeps clear of the near clipping plane for a small aircraft high up', () => {
+    const plan = chasePlan(pose({ altM: 12_000 }), 83, 800);
+    const cam = 1.5 * 800 * mPerPx(plan.zoom, 50);
+    const altitude = cam * Math.cos((plan.pitch * Math.PI) / 180);
+    const back = (altitude - 12_000) / Math.tan((90 - plan.pitch) * (Math.PI / 180));
+    expect(Math.hypot(back, altitude - 12_000)).toBeGreaterThan(0.07 * 12_000 * 0.99);
+  });
+});
+
+describe('smoothing', () => {
+  it('takes the shorter way round a compass', () => {
+    expect(lerpAngleDeg(350, 10, 0.5)).toBeCloseTo(360, 6);
+    expect(lerpAngleDeg(10, 350, 0.5)).toBeCloseTo(0, 6);
+  });
+
+  it('starts at the target, then closes on it without overshooting', () => {
+    const target = pose({ lng: 10.01 });
+    expect(approachPose(null, target, 0.016)).toBe(target);
+    const next = approachPose(pose(), target, 0.1);
+    expect(next.lng).toBeGreaterThan(10);
+    expect(next.lng).toBeLessThan(10.01);
+    expect(approachPose(pose(), target, 100).lng).toBeCloseTo(10.01, 6);
+  });
+
+  it('turns through north rather than the long way', () => {
+    const next = approachPose(pose({ headingDeg: 350 }), pose({ headingDeg: 10 }), 100);
+    expect(next.headingDeg).toBeCloseTo(10, 4);
+  });
+
+  it('blends two cameras end to end', () => {
+    const a = { center: { lng: 0, lat: 0 }, zoom: 2, bearing: 350, pitch: 0 };
+    const b = { center: { lng: 10, lat: 20 }, zoom: 12, bearing: 10, pitch: 80 };
+    expect(blendPlans(a, b, 0)).toEqual({ ...a, bearing: 350 });
+    expect(blendPlans(a, b, 1).zoom).toBe(12);
+    expect(blendPlans(a, b, 0.5).bearing).toBeCloseTo(0, 6);
+  });
+});
+
+describe('yawForHeading', () => {
+  // three.js: rotation.y = θ takes the nose (+X) to (cos θ, 0, −sin θ), in a frame of east, up, south.
+  const nose = (headingDeg: number) => {
+    const t = yawForHeading(headingDeg);
+    return { east: Math.cos(t), north: Math.sin(t) };
+  };
+  it('points the nose along the compass', () => {
+    expect(nose(0).north).toBeCloseTo(1, 9);
+    expect(nose(90).east).toBeCloseTo(1, 9);
+    expect(nose(180).north).toBeCloseTo(-1, 9);
+    expect(nose(270).east).toBeCloseTo(-1, 9);
+  });
+});
