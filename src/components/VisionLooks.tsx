@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Map as MlMap } from 'maplibre-gl';
+import { getVision, subscribeVision } from '@/lib/cockpit-vision';
 
 /**
  * AEGIS MARTIN — night-vision and thermal looks for the map.
@@ -29,14 +30,17 @@ export default function VisionLooks({ mapRef, active, onOff }: {
 }) {
   const night = !!active.night_vision;
   const thermal = !!active.thermal;
-  const look: Look | null = thermal ? 'thermal' : night ? 'night_vision' : null;
+  const toggled: Look | null = thermal ? 'thermal' : night ? 'night_vision' : null;
   const previous = useRef<Look | null>(null);
+  // The cockpit's vision button, while a cockpit or 3D view is open, takes over from the toggles.
+  const override = useSyncExternalStore(subscribeVision, getVision, () => null);
+  const look: Look | null = override === null ? toggled : override === 'none' ? null : override;
 
   // Switching one on while the other is on switches the older one off.
   useEffect(() => {
     if (night && thermal) onOff?.(previous.current === 'thermal' ? 'thermal' : 'night_vision');
-    else previous.current = look;
-  }, [night, thermal, look, onOff]);
+    else previous.current = toggled;
+  }, [night, thermal, toggled, onOff]);
 
   useEffect(() => {
     const canvas = mapRef.current?.getCanvas();

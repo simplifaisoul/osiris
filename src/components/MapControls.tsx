@@ -7,6 +7,7 @@ import type { Map as MlMap } from 'maplibre-gl';
 import { createMapCameraControls, type CameraMove } from '@/lib/map-camera-controls';
 import TempLayer from '@/components/TempLayer';
 import { attachAircraftFollow } from '@/lib/aircraft-follow';
+import CockpitHud from '@/components/CockpitHud';
 
 interface MapControlsProps {
   mapRef: React.RefObject<MlMap | null>;
@@ -74,6 +75,7 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
       </div>
     </motion.div>
     <TempLayer mapRef={mapRef} />
+    <CockpitHud mapRef={mapRef} />
     </>
   );
 }
@@ -85,7 +87,7 @@ function Btn({ cell = '', label, icon: Icon, move, disabled = false, press, rele
 }) {
   return (
     <button type="button" title={`${label} — hold to keep going`} aria-label={label} disabled={disabled}
-      className={`${cell} w-10 h-10 md:w-8 md:h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-accent)] active:text-[var(--gold-light)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--gold-primary)] disabled:opacity-25 touch-none select-none`}
+      className={`${cell} w-10 h-10 md:w-8 md:h-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-accent)] active:text-[var(--gold-light)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--gold-primary)] disabled:opacity-35 touch-none select-none`}
       onPointerDown={e => {
         if (e.button !== 0) return;
         e.preventDefault();

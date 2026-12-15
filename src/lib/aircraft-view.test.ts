@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  approachPose, blendPlans, chasePlan, cockpitPlan, flightPathDeg, lerpAngleDeg, planCamera, poseAt, yawForHeading,
+  approachPose, blendPlans, chasePlan, clampLookPitch, cockpitPlan, easeLook, flightPathDeg, lerpAngleDeg, lookKeyStep,
+  lookReadout, planCamera, poseAt, stepLook, wrapLookYaw, yawForHeading,
   type AircraftPose, type AircraftViewState,
 } from './aircraft-view';
 
@@ -159,5 +160,68 @@ describe('yawForHeading', () => {
     expect(nose(90).east).toBeCloseTo(1, 9);
     expect(nose(180).north).toBeCloseTo(-1, 9);
     expect(nose(270).east).toBeCloseTo(-1, 9);
+  });
+});
+
+describe('looking around', () => {
+  it('turns on the arrow keys, by 5° or by 45° with Shift', () => {
+    expect(lookKeyStep('ArrowLeft')).toEqual({ axis: 'yaw', sign: -1, stepDeg: 5 });
+    expect(lookKeyStep('ArrowUp', true)).toEqual({ axis: 'pitch', sign: 1, stepDeg: 45 });
+    expect(lookKeyStep('a')).toBe(null);
+  });
+
+  it('steps along a grid of whole steps and wraps yaw', () => {
+    let l = { yawDeg: 0, pitchDeg: 0 };
+    l = stepLook(l, lookKeyStep('ArrowRight')!);
+    expect(l.yawDeg).toBe(5);
+    l = stepLook({ yawDeg: 177, pitchDeg: 0 }, lookKeyStep('ArrowRight')!);
+    expect(l.yawDeg).toBe(180);
+    l = stepLook(l, lookKeyStep('ArrowRight')!);
+    expect(l.yawDeg).toBe(-175);
+    expect(stepLook({ yawDeg: 3, pitchDeg: 0 }, lookKeyStep('ArrowLeft')!).yawDeg).toBe(0);
+  });
+
+  it('cannot look above the map\'s limit or past straight down', () => {
+    expect(stepLook({ yawDeg: 0, pitchDeg: 5 }, lookKeyStep('ArrowUp')!).pitchDeg).toBe(5);
+    expect(clampLookPitch(-500)).toBe(-80);
+    expect(wrapLookYaw(540)).toBe(180);
+    expect(wrapLookYaw(NaN)).toBe(0);
+  });
+
+  it('eases toward the target the shorter way and lands on it', () => {
+    const mid = easeLook({ yawDeg: 170, pitchDeg: 0 }, { yawDeg: -170, pitchDeg: 0 }, 60);
+    // Through 180°, not the long way round through 0°.
+    const moved = wrapLookYaw(mid.yawDeg - 170);
+    expect(moved).toBeGreaterThan(0);
+    expect(moved).toBeLessThan(20);
+    expect(easeLook({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 45, pitchDeg: -10 }, 5000)).toEqual({ yawDeg: 45, pitchDeg: -10 });
+    expect(easeLook({ yawDeg: 0, pitchDeg: 0 }, { yawDeg: 45, pitchDeg: 0 }, 16, true).yawDeg).toBe(45);
+  });
+
+  it('words the readout, and says nothing at rest', () => {
+    expect(lookReadout({ yawDeg: 0, pitchDeg: 0 })).toBe(null);
+    expect(lookReadout({ yawDeg: -45, pitchDeg: -10 })).toBe('LEFT 45° · DOWN 10°');
+    expect(lookReadout({ yawDeg: 180, pitchDeg: 0 })).toBe('BEHIND');
+  });
+
+  it('turns the cockpit view without moving the camera from the aircraft', () => {
+    const rest = cockpitPlan(pose(), 0, 800);
+    const left = cockpitPlan(pose(), 0, 800, 0, { yawDeg: -90, pitchDeg: -20 });
+    expect(left.bearing).toBe(0);
+    expect(rest.bearing).toBe(90);
+    expect(left.pitch).toBeLessThan(rest.pitch);
+    // The camera is at the aircraft in both: altitude of the camera is the same.
+    const alt = (p: { zoom: number; pitch: number }) => 1.5 * 800 * mPerPx(p.zoom, 50) * Math.cos((p.pitch * Math.PI) / 180);
+    expect(alt(left)).toBeCloseTo(alt(rest), -1);
+  });
+
+  it('swings the 3D camera round the aircraft and keeps looking at it', () => {
+    const front = chasePlan(pose(), 376, 800, 0, { yawDeg: 180, pitchDeg: 0 });
+    expect(front.bearing).toBe(270);
+    // Facing back at the aircraft from ahead: the view's centre lies behind the camera's ground point, i.e. west.
+    expect(front.center.lng).toBeLessThan(10.2);
+    const low = chasePlan(pose(), 376, 800, 0, { yawDeg: 0, pitchDeg: 5 });
+    const rest = chasePlan(pose(), 376, 800);
+    expect(low.pitch).toBeGreaterThan(rest.pitch);
   });
 });
