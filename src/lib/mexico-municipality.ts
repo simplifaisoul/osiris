@@ -15,11 +15,15 @@ export function mexicoState(region: string) {
 }
 
 interface State {
-  metadatos?: { Fuente_informacion_estadistica: string; Fuente_informacion_vectorial: string };
+  metadatos?: { Fuente_informacion_estadistica?: unknown; Fuente_informacion_vectorial?: unknown };
   features: {
-    properties: { cvegeo: string; nomgeo: string; pob_total: string };
+    properties: { cvegeo: unknown; nomgeo: unknown; pob_total: unknown };
     geometry: { type: 'MultiPolygon'; coordinates: number[][][][] } | { type: 'Polygon'; coordinates: number[][][] };
   }[];
+}
+
+function label(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 export function municipalityAt(state: State, lat: number, lng: number) {
@@ -28,11 +32,15 @@ export function municipalityAt(state: State, lat: number, lng: number) {
     if (geometry?.type !== 'Polygon' && geometry?.type !== 'MultiPolygon') continue;
     const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
     if (!polygons.some(([outer, ...holes]) => outer && contains(outer) && !holes.some(contains))) continue;
-    const census = state.metadatos?.Fuente_informacion_estadistica;
+    const code = label(properties?.cvegeo);
+    const name = label(properties?.nomgeo);
+    if (!code || !/^\d{5}$/.test(code) || !name) continue;
+    const census = label(state.metadatos?.Fuente_informacion_estadistica);
+    const population = label(properties.pob_total);
     return {
-      code: properties.cvegeo, name: properties.nomgeo,
-      population: census && /^\d+$/.test(properties.pob_total) ? Number(properties.pob_total) : null,
-      census, boundaries: state.metadatos?.Fuente_informacion_vectorial,
+      code, name,
+      population: census && population && /^\d+$/.test(population) ? Number(population) : null,
+      census, boundaries: label(state.metadatos?.Fuente_informacion_vectorial),
     };
   }
   return null;

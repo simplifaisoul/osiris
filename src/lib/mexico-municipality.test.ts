@@ -33,3 +33,9 @@ it('handles single polygons and withholds missing or unattributed census figures
     ...feature, properties: { ...properties, pob_total: 'N/D' },
   }] }, 25.5, -100.5)?.population).toBeNull();
 });
+
+it('does not pass malformed provider fields to the dossier', () => {
+  const invalid = { ...properties, nomgeo: { label: 'Monterrey' } };
+  const features = [{ ...state.features[0], properties: invalid }];
+  expect(municipalityAt({ ...state, features }, 25.9, -100.1)).toBeNull();
+});
