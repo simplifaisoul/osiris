@@ -55,6 +55,19 @@ export interface CameraPlan {
 }
 
 /**
+ * Where the operator has turned the view from straight ahead (cockpit) or
+ * from behind the aircraft (3D). Yaw is degrees to the right of the heading;
+ * pitch is degrees above the view's rest. Looking above the horizon is not
+ * possible: the map's camera stops 5° below it.
+ */
+export interface Look {
+  yawDeg: number;
+  pitchDeg: number;
+}
+
+export const LOOK_REST: Look = { yawDeg: 0, pitchDeg: 0 };
+
+/**
  * How much larger than life the 3D model is drawn. A 40 m airliner seen from
  * a camera a kilometre away is a speck; at ten times its size it is a plane.
  */
@@ -175,11 +188,11 @@ export function planCamera(o: {
  * below the horizon. The feed has no pitch or roll, so the view is level, tilted
  * with the flight path: nose up in a climb, down in a descent.
  */
-export function cockpitPlan(pose: AircraftPose, pathDeg: number, viewportH: number, groundM = 0): CameraPlan {
-  const lookDown = clamp(7 - pathDeg, 1, 25);
+export function cockpitPlan(pose: AircraftPose, pathDeg: number, viewportH: number, groundM = 0, look: Look = LOOK_REST): CameraPlan {
+  const lookDown = clamp(7 - pathDeg - look.pitchDeg, 1, 89);
   return planCamera({
     lng: pose.lng, lat: pose.lat, altM: pose.altM + COCKPIT_EYE_M,
-    bearingDeg: pose.headingDeg, pitchDeg: 90 - lookDown, viewportH, groundM,
+    bearingDeg: pose.headingDeg + look.yawDeg, pitchDeg: 90 - lookDown, viewportH, groundM,
   });
 }
 
@@ -188,14 +201,20 @@ export function cockpitPlan(pose: AircraftPose, pathDeg: number, viewportH: numb
  * the model's drawn length; the camera keeps three lengths back, and at least
  * 7% of the altitude, since MapLibre clips anything nearer than about 4.5% of it.
  */
-export function chasePlan(pose: AircraftPose, lengthVisM: number, viewportH: number, groundM = 0): CameraPlan {
-  const back = Math.max(3 * lengthVisM, 0.07 * Math.max(pose.altM, 300));
-  const up = Math.max(0.9 * lengthVisM, 0.3 * back);
-  const cam = travel(pose.lat, pose.lng, pose.headingDeg + 180, back);
-  const lookDown = Math.atan2(up, back) / DEG;
+export function chasePlan(pose: AircraftPose, lengthVisM: number, viewportH: number, groundM = 0, look: Look = LOOK_REST): CameraPlan {
+  const back0 = Math.max(3 * lengthVisM, 0.07 * Math.max(pose.altM, 300));
+  const up0 = Math.max(0.9 * lengthVisM, 0.3 * back0);
+  // A look turns the camera round the aircraft on a sphere of the same radius: yaw swings it
+  // round, pitch raises or lowers it, and it keeps looking at the aircraft.
+  const dist = Math.hypot(back0, up0);
+  const lookDown = clamp(Math.atan2(up0, back0) / DEG - look.pitchDeg, 5, 85);
+  const back = dist * Math.cos(lookDown * DEG);
+  const up = dist * Math.sin(lookDown * DEG);
+  const heading = pose.headingDeg + look.yawDeg;
+  const cam = travel(pose.lat, pose.lng, heading + 180, back);
   return planCamera({
     lng: cam.lng, lat: cam.lat, altM: pose.altM + up,
-    bearingDeg: pose.headingDeg, pitchDeg: 90 - lookDown, viewportH, groundM,
+    bearingDeg: heading, pitchDeg: 90 - lookDown, viewportH, groundM,
   });
 }
 
@@ -246,3 +265,114 @@ export function blendPlans(a: CameraPlan, b: CameraPlan, t: number): CameraPlan 
  * three.js's rotation.y of θ takes +X to (cos θ, 0, −sin θ).
  */
 export const yawForHeading = (headingDeg: number): number => Math.PI / 2 - headingDeg * DEG;
+
+// ── Looking around ────────────────────────────────────────────────────────────────
+// Arrow keys turn the view in 5° steps, Shift in 45°. The idea and the step
+// sizes follow God's Eye View's cockpit look (MIT); the code is this project's.
+
+/** One arrow press turns the view this far; Shift turns it 45°, two reach either side. */
+export const LOOK_STEP_DEG = 5;
+export const LOOK_COARSE_STEP_DEG = 45;
+const LOOK_UP_MAX_DEG = 5;
+const LOOK_DOWN_MAX_DEG = 80;
+/** The eased view's time constant: three of them close 95% of a step. */
+export const LOOK_EASE_TAU_MS = 60;
+const LOOK_SETTLE_DEG = 0.05;
+
+export interface LookStep {
+  axis: 'yaw' | 'pitch';
+  sign: 1 | -1;
+  stepDeg: number;
+}
+
+const LOOK_ARROWS: Record<string, { axis: 'yaw' | 'pitch'; sign: 1 | -1 }> = {
+  ArrowLeft: { axis: 'yaw', sign: -1 },
+  ArrowRight: { axis: 'yaw', sign: 1 },
+  ArrowUp: { axis: 'pitch', sign: 1 },
+  ArrowDown: { axis: 'pitch', sign: -1 },
+};
+
+/** A yaw wrapped to (−180, 180]: negative to the left, positive to the right. */
+export function wrapLookYaw(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  let w = ((deg % 360) + 360) % 360;
+  if (w > 180) w -= 360;
+  return w === 0 ? 0 : w;
+}
+
+/** A pitch held between looking nearly straight down and the map's own limit above the rest. */
+export function clampLookPitch(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const p = clamp(deg, -LOOK_DOWN_MAX_DEG, LOOK_UP_MAX_DEG);
+  return p === 0 ? 0 : p;
+}
+
+/** The step an arrow key asks for, or null for any other key. */
+export function lookKeyStep(key: string, coarse = false): LookStep | null {
+  const arrow = LOOK_ARROWS[key];
+  return arrow ? { ...arrow, stepDeg: coarse ? LOOK_COARSE_STEP_DEG : LOOK_STEP_DEG } : null;
+}
+
+/** The next multiple of `step` from `value` in the direction `sign`; a value off the grid lands on it first. */
+function nextOnGrid(value: number, sign: number, step: number): number {
+  const cells = value / step;
+  const next = sign > 0 ? Math.floor(cells + 1e-9) + 1 : Math.ceil(cells - 1e-9) - 1;
+  return next * step;
+}
+
+/** One key step applied to a look target. */
+export function stepLook(target: Look, step: LookStep | null): Look {
+  const yawDeg = wrapLookYaw(target.yawDeg);
+  const pitchDeg = clampLookPitch(target.pitchDeg);
+  if (!step) return { yawDeg, pitchDeg };
+  return step.axis === 'yaw'
+    ? { yawDeg: wrapLookYaw(nextOnGrid(yawDeg, step.sign, step.stepDeg)), pitchDeg }
+    : { yawDeg, pitchDeg: clampLookPitch(nextOnGrid(pitchDeg, step.sign, step.stepDeg)) };
+}
+
+/** The shown look moved toward its target; yaw takes the shorter way round, and `immediate` jumps. */
+export function easeLook(current: Look | null, target: Look, dtMs: number, immediate = false): Look {
+  const goalYaw = wrapLookYaw(target.yawDeg);
+  const goalPitch = clampLookPitch(target.pitchDeg);
+  if (immediate || !current) return { yawDeg: goalYaw, pitchDeg: goalPitch };
+  const k = Number.isFinite(dtMs) && dtMs > 0 ? 1 - Math.exp(-dtMs / LOOK_EASE_TAU_MS) : 0;
+  const yawError = wrapLookYaw(goalYaw - current.yawDeg);
+  const pitchError = goalPitch - current.pitchDeg;
+  return {
+    yawDeg: Math.abs(yawError * (1 - k)) < LOOK_SETTLE_DEG ? goalYaw : wrapLookYaw(current.yawDeg + yawError * k),
+    pitchDeg: Math.abs(pitchError * (1 - k)) < LOOK_SETTLE_DEG ? goalPitch : current.pitchDeg + pitchError * k,
+  };
+}
+
+export const lookIsOffset = (look: Look): boolean => look.yawDeg !== 0 || look.pitchDeg !== 0;
+
+/** "LEFT 45° · DOWN 10°" for the readout; null when the view is at rest. */
+export function lookReadout(look: Look): string | null {
+  const yaw = Math.round(wrapLookYaw(look.yawDeg));
+  const pitch = Math.round(clampLookPitch(look.pitchDeg));
+  const parts: string[] = [];
+  if (Math.abs(yaw) >= 180) parts.push('BEHIND');
+  else if (yaw > 0) parts.push(`RIGHT ${yaw}°`);
+  else if (yaw < 0) parts.push(`LEFT ${-yaw}°`);
+  if (pitch > 0) parts.push(`UP ${pitch}°`);
+  else if (pitch < 0) parts.push(`DOWN ${-pitch}°`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+let look: Look = LOOK_REST;
+const lookListeners = new Set<() => void>();
+
+export const getLook = (): Look => look;
+
+export function subscribeLook(listener: () => void): () => void {
+  lookListeners.add(listener);
+  return () => { lookListeners.delete(listener); };
+}
+
+export function setLook(next: Look): void {
+  if (next.yawDeg === look.yawDeg && next.pitchDeg === look.pitchDeg) return;
+  look = next;
+  lookListeners.forEach(l => l());
+}
+
+export const resetLook = (): void => setLook(LOOK_REST);

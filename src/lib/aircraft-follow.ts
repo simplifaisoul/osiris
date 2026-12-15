@@ -2,9 +2,9 @@ import type { Map as MlMap } from 'maplibre-gl';
 import { aircraftModelSpec } from './aircraft-models';
 import { createAircraftLayer } from './aircraft-3d-layer';
 import {
-  approachPose, blendPlans, chasePlan, cockpitPlan, flightPathDeg, getAircraftView, getViewMode,
-  MAX_PITCH_DEG, MODEL_SCALE, poseAt, setViewMode, subscribeAircraftView, subscribeViewMode,
-  type AircraftPose, type CameraPlan,
+  approachPose, blendPlans, chasePlan, cockpitPlan, easeLook, flightPathDeg, getAircraftView, getLook, getViewMode,
+  LOOK_REST, MAX_PITCH_DEG, MODEL_SCALE, poseAt, resetLook, setViewMode, subscribeAircraftView, subscribeViewMode,
+  type AircraftPose, type CameraPlan, type Look,
 } from './aircraft-view';
 
 /**
@@ -32,6 +32,7 @@ export function attachAircraftFollow(map: MlMap): () => void {
   let entry: { at: number; from: CameraPlan } | null = null;
   let shown: AircraftPose | null = null;
   let lastFrame = 0;
+  let shownLook: Look = LOOK_REST;
 
   const setMarkers = (show: boolean) => {
     for (const id of MARKER_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
@@ -50,14 +51,16 @@ export function attachAircraftFollow(map: MlMap): () => void {
     const dt = lastFrame ? Math.min(0.25, (now - lastFrame) / 1000) : 0;
     lastFrame = now;
     shown = approachPose(shown, poseAt(state, now), dt);
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    shownLook = easeLook(shownLook, getLook(), dt * 1000, reduceMotion);
 
     // Terrain caps the tilt at 60°, and the cockpit looks nearly level.
     if (map.getMaxPitch() < MAX_PITCH_DEG) map.setMaxPitch(MAX_PITCH_DEG);
     const height = map.getCanvas().clientHeight || 800;
     const spec = aircraftModelSpec(state.typeCode, { helicopter: state.helicopter });
     const plan = mode === 'cockpit'
-      ? cockpitPlan(shown, flightPathDeg(state), height)
-      : chasePlan(shown, spec.lengthM * MODEL_SCALE, height);
+      ? cockpitPlan(shown, flightPathDeg(state), height, 0, shownLook)
+      : chasePlan(shown, spec.lengthM * MODEL_SCALE, height, 0, shownLook);
 
     const t = entry ? Math.min(1, (now - entry.at) / FLY_IN_MS) : 1;
     const cam = entry && t < 1 ? blendPlans(entry.from, plan, smoothstep(t)) : plan;
@@ -70,6 +73,9 @@ export function attachAircraftFollow(map: MlMap): () => void {
 
   const onMode = () => {
     const mode = getViewMode();
+    // Each view starts looking straight ahead (cockpit) or from behind (3D).
+    resetLook();
+    shownLook = LOOK_REST;
     if (mode === 'off') {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
