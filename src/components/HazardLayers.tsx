@@ -1,12 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { AddLayerObject, Map as MlMap, MapMouseEvent, SourceSpecification } from 'maplibre-gl';
+import BasemapLook from '@/components/BasemapLook';
+import { getLook, getServerLook, subscribeLook } from '@/lib/basemap/look-store';
 
 /**
  * AEGIS MARTIN — the cyclone track, airspace and lightning layers.
  * Self-contained: it adds its own sources and layers to the map and removes them.
+ * It also mounts the base map's light look (the white globe), since it already
+ * has the map and is rendered once the map is ready.
  */
 
 type Spec = {
@@ -151,6 +155,8 @@ export default function HazardLayers({ mapRef, active, mapStyle }: {
   mapStyle?: string;
 }) {
   const cyclones = !!active.cyclones, lightning = !!active.lightning, airspace = !!active.airspace;
+  // The white globe: the page sets the look, this paints the base map to match.
+  const look = useSyncExternalStore(subscribeLook, getLook, getServerLook);
 
   const stormStatus = useFeed(mapRef, cyclones, 'am-cyclones', '/api/hazards/cyclones', CYCLONE_LAYERS, 'am-cyclone-position',
     p => [p.name, `Alert: ${p.alert}`, p.severity, p.time && `Track time: ${p.time} UTC`, 'Source: GDACS'],
@@ -172,12 +178,15 @@ export default function HazardLayers({ mapRef, active, mapStyle }: {
     return () => cancelAnimationFrame(frame);
   }, [mapRef, mapStyle]);
 
-  if (!cyclones && !lightning && !airspace) return null;
+  if (!cyclones && !lightning && !airspace) return <BasemapLook mapRef={mapRef} look={look} />;
   return (
-    <div className="absolute z-[45] top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none font-mono text-[10px] tracking-[0.16em] uppercase whitespace-nowrap text-white/70">
-      {cyclones && <span className="rounded bg-black/60 px-2 py-0.5">Cyclones · {stormStatus}</span>}
-      {airspace && <span className="rounded bg-black/60 px-2 py-0.5">Airspace · {zoneStatus}</span>}
-      {lightning && <span className="rounded bg-black/60 px-2 py-0.5">Lightning · Americas and Pacific</span>}
-    </div>
+    <>
+      <BasemapLook mapRef={mapRef} look={look} />
+      <div className="absolute z-[45] top-16 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none font-mono text-[10px] tracking-[0.16em] uppercase whitespace-nowrap text-white/70">
+        {cyclones && <span className="rounded bg-black/60 px-2 py-0.5">Cyclones · {stormStatus}</span>}
+        {airspace && <span className="rounded bg-black/60 px-2 py-0.5">Airspace · {zoneStatus}</span>}
+        {lightning && <span className="rounded bg-black/60 px-2 py-0.5">Lightning · Americas and Pacific</span>}
+      </div>
+    </>
   );
 }
