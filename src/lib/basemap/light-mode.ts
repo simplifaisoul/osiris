@@ -15,7 +15,7 @@ import type { Map as MlMap } from 'maplibre-gl';
 
 export type BasemapLook = 'dark' | 'light';
 
-interface Hsla { h: number; s: number; l: number; a: number }
+export interface Hsla { h: number; s: number; l: number; a: number }
 
 const COLOR = /^\s*(#[0-9a-f]{3,8}\s*$|rgba?\(|hsla?\()/i;
 /** Water on the light map: a pale blue-grey that sits quietly under the land. */
@@ -41,8 +41,9 @@ export function parseColor(input: string): Hsla | null {
     let h = hex[1];
     if (h.length === 3 || h.length === 4) h = [...h].map(c => c + c).join('');
     if (h.length !== 6 && h.length !== 8) return null;
-    const byte = (i: number) => parseInt(h.slice(i, i + 2), 16);
-    return rgbToHsla(byte(0), byte(2), byte(4), h.length === 8 ? byte(6) / 255 : 1);
+    const full = h;
+    const byte = (i: number) => parseInt(full.slice(i, i + 2), 16);
+    return rgbToHsla(byte(0), byte(2), byte(4), full.length === 8 ? byte(6) / 255 : 1);
   }
   const fn = /^(rgba?|hsla?)\(([^)]+)\)$/.exec(s);
   if (!fn) return null;
@@ -50,7 +51,7 @@ export function parseColor(input: string): Hsla | null {
   if (parts.length < 3) return null;
   const num = (t: string, full: number) => (t.endsWith('%') ? (parseFloat(t) / 100) * full : parseFloat(t));
   const alpha = parts[3] === undefined ? 1 : clamp(num(parts[3], 1), 0, 1);
-  if ([...parts.slice(0, 3)].some(p => Number.isNaN(parseFloat(p)))) return null;
+  if (parts.slice(0, 3).some(p => Number.isNaN(parseFloat(p)))) return null;
   if (fn[1].startsWith('rgb')) return rgbToHsla(clamp(num(parts[0], 255), 0, 255), clamp(num(parts[1], 255), 0, 255), clamp(num(parts[2], 255), 0, 255), alpha);
   return { h: ((parseFloat(parts[0]) % 360) + 360) % 360, s: clamp(num(parts[1], 1), 0, 1), l: clamp(num(parts[2], 1), 0, 1), a: alpha };
 }
@@ -71,8 +72,9 @@ export function lighten(color: string): string {
 export function mapColors(value: unknown, fn: (color: string) => string): unknown {
   if (typeof value === 'string') return COLOR.test(value) ? fn(value) : value;
   if (Array.isArray(value)) return value[0] === 'literal' ? value : value.map(v => mapColors(v, fn));
-  if (value && typeof value === 'object' && Array.isArray((value as { stops?: unknown }).stops)) {
-    return { ...value, stops: mapColors((value as { stops: unknown[] }).stops, fn) };
+  if (value && typeof value === 'object') {
+    const stops = (value as { stops?: unknown }).stops;
+    if (Array.isArray(stops)) return { ...(value as Record<string, unknown>), stops: mapColors(stops, fn) };
   }
   return value;
 }
@@ -95,10 +97,10 @@ const originals = new WeakMap<MlMap, Map<string, unknown>>();
 
 /** Puts the base map in the dark or the light look. Safe to call again and again. */
 export function setBasemapLook(map: MlMap, look: BasemapLook): void {
-  const layers = map.getStyle()?.layers as Spec[] | undefined;
+  const layers = (map.getStyle() as unknown as { layers?: Spec[] } | undefined)?.layers;
   if (!layers) return;
-  let kept = originals.get(map);
-  if (!kept) originals.set(map, (kept = new Map()));
+  const kept: Map<string, unknown> = originals.get(map) ?? new Map<string, unknown>();
+  originals.set(map, kept);
   for (const layer of layers) {
     const props = COLOR_PROPS[layer.type];
     if (!props) continue;
