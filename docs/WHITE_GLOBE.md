@@ -1,41 +1,36 @@
-# White globe: wiring
+# White globe
 
-The colour engine (`src/lib/basemap/light-mode.ts`) and the map component
-(`src/components/BasemapLook.tsx`) are in. What is left is hooking them to the
-three-way map switch. These are small edits in files too big to rewrite
-through the GitHub tool, so they are listed here to apply by hand.
+The map has three looks: DARK, LIGHT (the white globe) and SAT, switched from the
+view controls at the bottom left.
 
-## `src/components/OsirisMap.tsx`
+## How it works
 
-1. Import next to `HazardLayers`:
-   ```ts
-   import BasemapLook from '@/components/BasemapLook';
-   ```
-2. In the `// Satellite / Dark style switching` effect, `'light'` must not count as satellite:
-   ```ts
-   if (mapStyle !== 'dark' && mapStyle !== 'light') {
-   ```
-3. Next to `<HazardLayers ... />`:
-   ```tsx
-   {mapReady && <BasemapLook mapRef={mapRef} look={mapStyle === 'light' ? 'light' : 'dark'} />}
-   ```
+The light look is the dark base map with its colours turned over at run time
+(`src/lib/basemap/light-mode.ts`): greys flip, colour is washed out, water is a
+pale blue. Nothing is reloaded, so flights, cameras, satellites and the other
+layers stay where they are. Only base-map layers (backgrounds and vector-tile
+layers) are touched; the dark colours are kept and restored exactly.
 
-## `src/app/page.tsx`
+(aegis-lite's white globe is CARTO Voyager as its only base map. This map's base
+is Dark Matter on our own tiles, and swapping styles would wipe every layer on
+top, so the light look recolours instead.)
 
-1. Add `Sun` to the `lucide-react` import.
-2. `const [mapStyle, setMapStyle] = useState<'dark'|'light'|'satellite'>('dark');`
-3. On `<OsirisMap>`, pass `light` through:
-   ```tsx
-   mapStyle={mapStyle === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : mapStyle}
-   ```
-4. In the view-controls strip, between MAP and SAT:
-   ```tsx
-   <ViewSegment layoutId="view-style" active={mapStyle === 'dark'} onClick={() => setMapStyle('dark')} title="Night Mode" icon={Moon} label="DARK" />
-   <ViewSegment layoutId="view-style" active={mapStyle === 'light'} onClick={() => setMapStyle('light')} title="Light Mode" icon={Sun} label="LIGHT" />
-   <ViewSegment layoutId="view-style" active={mapStyle === 'satellite'} onClick={() => setMapStyle('satellite')} title="Satellite View" icon={Satellite} label="SAT" />
-   ```
+## Wiring
 
-## `src/lib/oi/assist/tools.ts` (so OI can switch it too)
+- `src/app/page.tsx`: `mapStyle` is `'dark' | 'light' | 'satellite'`. The map is
+  only ever told `'dark'` or the satellite URL; `'light'` is passed on through
+  `src/lib/basemap/look-store.ts`.
+- `src/components/HazardLayers.tsx` mounts `BasemapLook`, which reads the store
+  and repaints the base map. It sits there because it already has the map and is
+  rendered once the map is ready.
 
-- `Site.setView`: `style?: 'dark' | 'light' | 'satellite'`
-- `map_view` case: accept `'light'` alongside `'satellite'` and `'dark'`, and mention it in the tool's description in `protocol.ts`.
+## Not done
+
+- OI cannot switch to the white globe yet: `Site.setView` in
+  `src/lib/oi/assist/tools.ts` takes `'dark' | 'satellite'`, and the `map_view`
+  tool is described in `protocol.ts`.
+- Cleaner home for `BasemapLook`: mount it in `OsirisMap.tsx` next to
+  `HazardLayers` and pass `mapStyle` through (then `'light'` must not count as
+  satellite in the style effect), and drop the store.
+- Overlays drawn for a dark map (camera rings, the edge vignette) may need tuning
+  on the white map.
