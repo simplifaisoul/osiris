@@ -36,6 +36,7 @@ import LiveNewsPreviews, { type PreviewFeed } from '@/components/LiveNewsPreview
 import { attachTerrain, type TerrainStatus } from '@/lib/map-terrain';
 
 import { applyMapProjection } from '@/lib/map-projection';
+import { addSsnQuakes, SSN_PAGE, ssnCredit } from '@/lib/ssn-quakes';
 import { attachTransit, type TransitStatus } from '@/lib/transit-layer';
 import { installReliefProtocol } from '@/lib/lidar/relief-tiles';
 import { BASEMAP_PROTOCOL, basemapRequestUrl, basemapTileLoader } from '@/lib/basemap/tile-backup';
@@ -1245,6 +1246,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const felt = num(p.felt);
       const cls = magnitudeClass(mag);
       const bas = p.source === 'NIGGG-BAS';
+      const ssn = p.source === 'SSN';
+      const usgs = !bas && !ssn;
       const tsunami = num(p.tsunami) === 1;
       // USGS PAGER: estimated fatalities and losses, issued for significant quakes.
       const pager: Record<string, [Tone, string]> = {
@@ -1254,7 +1257,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         red: ['red', 'extensive damage likely'],
       };
       const alert = pager[String(p.alert ?? '').toLowerCase()];
-      const page = bas ? 'https://ndc.niggg.bas.bg/' : (safeUrl(p.url) ?? `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id || '')}`);
+      const page = ssn ? SSN_PAGE : bas ? 'https://ndc.niggg.bas.bg/' : (safeUrl(p.url) ?? `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id || '')}`);
       const kind = p.type && p.type !== 'earthquake' && p.type !== 'null' ? String(p.type).toUpperCase() : 'EARTHQUAKE';
       // Strongest shaking (ShakeMap) and strongest felt (Did You Feel It?) come
       // with the feed; the fault solution and the contours come with the click.
@@ -1298,7 +1301,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
             {
               label: 'Aftershocks',
               // A placeholder until they are counted, so the figures do not shift when they arrive.
-              value: (d ? d.sequencePending : !bas && time != null && mag >= 3.5) ? '…' : seq ? (seq.events.length ? `${seq.events.length.toLocaleString('en')}${seq.capped ? '+' : ''}` : mag >= 5 ? '0' : '') : '',
+              value: (d ? d.sequencePending : usgs && time != null && mag >= 3.5) ? '…' : seq ? (seq.events.length ? `${seq.events.length.toLocaleString('en')}${seq.capped ? '+' : ''}` : mag >= 5 ? '0' : '') : '',
               hint: largest ? `max M${largest.mag.toFixed(1)}` : seq ? 'so far' : undefined,
             },
             { label: 'Felt', value: felt > 0 ? felt.toLocaleString('en') : '', unit: 'reports', hint: Number.isFinite(cdi) && cdi >= 1 ? `up to ${mmiRoman(cdi)}` : undefined },
@@ -1308,12 +1311,15 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
             { label: 'PAGER', value: alert ? titleCase(String(p.alert)) : '', tone: alert?.[0], hint: alert?.[1] },
           ],
           media: plot + legend || undefined,
-          note: bas ? undefined : pending,
-          source: bas ? 'NIGGG-BAS · Bulgaria' : 'USGS',
+          // SSN's data is free to use with this citation.
+          note: usgs ? pending : ssn ? ssnCredit(new Date().getUTCFullYear()) : undefined,
+          source: ssn ? 'SSN · UNAM' : bas ? 'NIGGG-BAS · Bulgaria' : 'USGS',
           // The event ID, and whether a seismologist has reviewed the solution yet.
-          ref: bas ? undefined : [p.id, p.status === 'reviewed' || d?.reviewed ? 'reviewed' : p.status === 'automatic' ? 'automatic' : ''].filter(Boolean).join(' · ') || undefined,
+          ref: !usgs ? undefined : [p.id, p.status === 'reviewed' || d?.reviewed ? 'reviewed' : p.status === 'automatic' ? 'automatic' : ''].filter(Boolean).join(' · ') || undefined,
           coords,
-          actions: bas
+          actions: ssn
+            ? [{ label: 'SSN latest quakes', href: page }]
+            : bas
             ? [{ label: 'NIGGG-BAS', href: page }]
             : [
                 { label: 'USGS event page', href: page },
@@ -1325,7 +1331,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       popup(coords, card());
       // The shake, the rings, and for USGS events the ShakeMap, the fault and the aftershocks.
       const pop = popupRef.current;
-      const fx = startQuakeFx(map, { id: String(p.id ?? ''), lng: coords[0], lat: coords[1], mag, time, detail: bas ? undefined : p.detail, fetchDetail: !bas }, d => refresh(pop, card(d)));
+      const fx = startQuakeFx(map, { id: String(p.id ?? ''), lng: coords[0], lat: coords[1], mag, time, detail: usgs ? p.detail : undefined, fetchDetail: usgs }, d => refresh(pop, card(d)));
       pop?.once('close', () => fx.stop());
     });
 
@@ -2392,8 +2398,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('earthquakes', activeLayers.earthquakes && data.earthquakes ? data.earthquakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, source: eq.source, time: eq.time, url: eq.url, tsunami: eq.tsunami, felt: eq.felt, alert: eq.alert, type: eq.type, detail: eq.detail, mmi: eq.mmi, cdi: eq.cdi, magType: eq.magType, status: eq.status } })) : []);
-  }, [mapReady, data.earthquakes, activeLayers.earthquakes, setGeo]);
+    // USGS first; SSN adds the Mexican quakes USGS does not list.
+    const quakes = activeLayers.earthquakes ? addSsnQuakes(data.earthquakes ?? [], data.ssn_quakes ?? []) : [];
+    setGeo('earthquakes', quakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, source: eq.source, time: eq.time, url: eq.url, tsunami: eq.tsunami, felt: eq.felt, alert: eq.alert, type: eq.type, detail: eq.detail, mmi: eq.mmi, cdi: eq.cdi, magType: eq.magType, status: eq.status } })));
+  }, [mapReady, data.earthquakes, data.ssn_quakes, activeLayers.earthquakes, setGeo]);
 
   /** Catalogue rows -> the packed form the 3D layer draws. */
   const toSatPoints = useCallback((rows: SatelliteRow[]): SatPoint[] => rows.map((s) => ({
