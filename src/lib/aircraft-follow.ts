@@ -66,7 +66,7 @@ export function attachAircraftFollow(map: MlMap): () => void {
     const cam = entry && t < 1 ? blendPlans(entry.from, plan, smoothstep(t)) : plan;
     map.jumpTo({ center: [cam.center.lng, cam.center.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch });
 
-    layer.setModel(mode === 'chase' ? spec : null);
+    layer.setModel(mode === 'chase' ? spec : null, { typeCode: state.typeCode, helicopter: state.helicopter });
     layer.setPose(shown);
     raf = requestAnimationFrame(frame);
   };
