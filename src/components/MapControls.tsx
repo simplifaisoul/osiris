@@ -8,6 +8,7 @@ import { createMapCameraControls, type CameraMove } from '@/lib/map-camera-contr
 import TempLayer from '@/components/TempLayer';
 import { attachAircraftFollow } from '@/lib/aircraft-follow';
 import CockpitHud from '@/components/CockpitHud';
+import { attachCableStyle } from '@/lib/cable-style';
 
 interface MapControlsProps {
   mapRef: React.RefObject<MlMap | null>;
@@ -47,6 +48,13 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
     const map = mapRef.current;
     if (!map) return;
     return attachAircraftFollow(map);
+  }, [mapRef]);
+
+  // Submarine cables are drawn as God's Eye View draws them: own colours, even lines, glowing landings.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    return attachCableStyle(map);
   }, [mapRef]);
 
   const step = useCallback((move: CameraMove) => controller.current?.step(move), []);
