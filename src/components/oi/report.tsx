@@ -71,6 +71,7 @@ export function ReportBody({ s, runId, selected, onSelect }: { s: RunState; runI
         )}
         {r.deviation && <p className="mt-2.5 text-[11.5px] italic leading-relaxed text-[var(--text-muted)]">{r.deviation}</p>}
         <p className="mt-3 text-[12px] leading-[1.7] text-[var(--text-secondary)]"><Mentions text={r.summary} s={s} onSelect={onSelect} /></p>
+        <p className="mt-2 text-[10.5px] leading-relaxed text-[var(--text-muted)]">AI simulation, not a guarantee or financial advice.</p>
       </div>
 
       <Anchors s={s} selected={selected} onSelect={onSelect} />

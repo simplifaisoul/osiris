@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
+import backupStyle from '@/lib/basemap/dark-matter-backup.json';
 
 const SERVER = 'http://tiles.internal:3000';
 
@@ -14,12 +15,35 @@ afterEach(() => {
 });
 
 describe('GET /api/basemap without a tile server', () => {
-  it('serves no style and sends nobody to another map source', async () => {
+  it('serves the dark backup as the style, uncached', async () => {
     const res = await get('style');
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(200);
     expect(res.headers.get('location')).toBeNull();
     expect(res.headers.get('cache-control')).toBe('no-store');
-    expect((await res.json()).error).toMatch(/BASEMAP_URL/);
+    expect(await res.json()).toEqual(backupStyle);
+  });
+
+  it('draws the backup entirely from OpenFreeMap, with its credit', () => {
+    const { openfreemap } = backupStyle.sources;
+    expect(openfreemap.url).toBe('https://tiles.openfreemap.org/planet');
+    expect(openfreemap.attribution).toContain('https://www.openstreetmap.org/copyright');
+    expect(openfreemap.attribution).toContain('https://openfreemap.org');
+    expect(backupStyle.glyphs).toBe('https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf');
+    expect(backupStyle.sprite).toMatch(/^https:\/\/tiles\.openfreemap\.org\/sprites\//);
+    expect(backupStyle.layers.filter(l => 'source' in l).every(l => l.source === 'openfreemap')).toBe(true);
+    expect(JSON.stringify(backupStyle)).not.toMatch(/cartocdn/);
+  });
+
+  it('labels the backup in single Noto Sans fonts, the only ones OpenFreeMap serves', () => {
+    const fonts = backupStyle.layers.flatMap(l => {
+      const font = (l.layout as { 'text-font'?: string[] } | undefined)?.['text-font'];
+      return font ? [font] : [];
+    });
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const font of fonts) {
+      expect(font).toHaveLength(1);
+      expect(['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic']).toContain(font[0]);
+    }
   });
 
   it('serves no tiles', async () => {
@@ -54,10 +78,25 @@ describe('GET /api/basemap with a tile server', () => {
   });
 
   it('keeps the style’s own zoom range when the tile server can’t say', async () => {
-    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unanswered');
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('connect ECONNREFUSED'); }));
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unsized');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ tilejson: '3.0.0' })));
     const style = await (await get('style')).json();
     expect(style.sources.protomaps.maxzoom).toBe(14);
+  });
+
+  it('serves the dark backup, uncached, when the tile server doesn’t answer', async () => {
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-unanswered');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('connect ECONNREFUSED'); }));
+    const res = await get('style');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual(backupStyle);
+  });
+
+  it('serves the dark backup when the tile server doesn’t hold the tileset', async () => {
+    vi.stubEnv('BASEMAP_TILESET', 'protomaps-missing');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('not found', { status: 404 })));
+    expect(await (await get('style')).json()).toEqual(backupStyle);
   });
 
   it.each([
@@ -70,13 +109,13 @@ describe('GET /api/basemap with a tile server', () => {
     '100.93.241.108:8887',
     '[fd1e:9c92::1]:3000',
     'casaos.local:3000',
-  ])('uses http on %s, which no public certificate can cover', async host => {
+  ])('defaults to http on %s', async host => {
     const style = await (await get('style', { host })).json();
     expect(style.sprite).toBe(`http://${host}/api/basemap/sprite`);
     expect(style.sources.protomaps.tiles[0]).toMatch(new RegExp(`^http://${host.replace(/[.[\]]/g, '\\$&')}/api/basemap/tiles/`));
   });
 
-  it.each(['www.osirisai.live', 'osiris.example.com:3000', '81.2.69.142:3000', 'local.example.com'])(
+  it.each(['www.osirisai.live', 'osiris.example.com:3000', '81.2.69.142:3000', '[2606:4700:4700::1111]:3000', 'local.example.com'])(
     'uses https on the public address %s', async host => {
       const style = await (await get('style', { host })).json();
       expect(style.sprite).toBe(`https://${host}/api/basemap/sprite`);
@@ -89,8 +128,14 @@ describe('GET /api/basemap with a tile server', () => {
     expect(style.sprite).toBe('http://blueblack.netbird.selfhosted:8887/api/basemap/sprite');
   });
 
-  it('falls back to the hosted site for a Host header that is not an address', async () => {
-    const style = await (await get('style', { host: 'evil.example/x?' })).json();
+  it('keeps HTTPS on a private address served with a local certificate', async () => {
+    vi.stubEnv('BASEMAP_PLAIN_HTTP', '0');
+    const style = await (await get('style', { host: '192.168.1.20:3000' })).json();
+    expect(style.sprite).toBe('https://192.168.1.20:3000/api/basemap/sprite');
+  });
+
+  it.each(['evil.example/x?', '[abcd]:3000', '[::1]:99999'])('falls back to the hosted site for a Host header that is not an address (%s)', async host => {
+    const style = await (await get('style', { host })).json();
     expect(style.sprite).toBe('https://osirisai.live/api/basemap/sprite');
   });
 

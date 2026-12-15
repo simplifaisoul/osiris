@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
 import { isPublicIp } from '@/lib/ssrf-guard';
+import backupStyle from '@/lib/basemap/dark-matter-backup.json';
 
 /**
  * OSIRIS — the basemap: CARTO's Dark Matter style over the Protomaps
@@ -15,58 +16,61 @@ import { isPublicIp } from '@/lib/ssrf-guard';
  *
  * BASEMAP_URL is the tile server and BASEMAP_TILESET the world map on it.
  * Tile addresses carry the tileset, so a new world map gets new addresses and
- * every tile can be cached for a year. Both are required: without them every
- * request here answers 503, and the map has no basemap.
+ * every tile can be cached for a year. Without them, or when the tile server
+ * doesn't answer, the style is the backup (lib/basemap/dark-matter-backup.json):
+ * CARTO's Dark Matter over OpenFreeMap's tiles, which the browser loads from
+ * tiles.openfreemap.org. Everything else here answers 503 then.
  */
 export const dynamic = 'force-dynamic';
 
 const YEAR = 'public, max-age=31536000, immutable';
 const MONTH = 'public, max-age=2592000';
 const SHORT = 'public, max-age=60';
-const HOST = /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
+const HOST = /^(?:([a-z0-9.-]+)|\[([0-9a-f:.]+)\])(?::(\d{1,5}))?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
 const SPRITE = /^sprite(@2x)?\.(json|png)$/;
 
-/**
- * True for an address no public certificate can cover, where a self-hosted
- * copy can only be speaking plain HTTP: localhost, mDNS `.local` names, and
- * loopback, private, VPN (100.64/10) and link-local IP literals.
- */
-function isPlainHttpHost(host: string): boolean {
-  const name = (host.startsWith('[') ? host.slice(1, host.indexOf(']')) : host.replace(/:\d{1,5}$/, '')).toLowerCase();
-  if (name === 'localhost' || name.endsWith('.local')) return true;
-  return isIP(name) !== 0 && !isPublicIp(name);
-}
-
-/**
- * This site's address as visitors see it. Only Host is read: Cloudflare sets
- * it, and a forwarded header could be forged into the cached style. Public
- * names get https; a self-hosted copy without TLS sets BASEMAP_PLAIN_HTTP=1.
- */
+// Use only Host. Forwarded headers can be forged into the cached style.
 function publicOrigin(req: Request): string {
   const host = req.headers.get('host') ?? '';
-  if (!HOST.test(host)) return 'https://osirisai.live';
-  const plain = process.env.BASEMAP_PLAIN_HTTP === '1' || isPlainHttpHost(host);
+  const match = HOST.exec(host);
+  if (!match || (match[2] && isIP(match[2]) !== 6) || Number(match[3]) > 65535) {
+    return 'https://osirisai.live';
+  }
+  const name = (match[1] ?? match[2]).toLowerCase();
+  const local = name === 'localhost' || name.endsWith('.local') || (isIP(name) !== 0 && !isPublicIp(name));
+  // A VPN may use a DNS name, and a LAN may have a private certificate.
+  const setting = process.env.BASEMAP_PLAIN_HTTP;
+  const plain = setting === '1' || (setting !== '0' && local);
   return `${plain ? 'http' : 'https'}://${host}`;
 }
 
 const MAX_ZOOM = style.sources.protomaps.maxzoom;
 const zooms = new Map<string, { maxzoom: number; at: number }>();
 
-/** The deepest zoom the tileset holds, from the tile server's TileJSON. Past it the map enlarges the deepest tiles instead of asking for ones that don't exist. */
-async function tilesetMaxzoom(server: string, tileset: string): Promise<number> {
+/**
+ * The deepest zoom the tileset holds, from the tile server's TileJSON. Past it
+ * the map enlarges the deepest tiles instead of asking for ones that don't exist.
+ * Null when the tile server can't be reached or doesn't hold the tileset.
+ */
+async function tilesetMaxzoom(server: string, tileset: string): Promise<number | null> {
   const key = `${server}/${tileset}`;
   const known = zooms.get(key);
   if (known && Date.now() - known.at < 60_000) return known.maxzoom;
+  let res: Response;
   try {
-    const res = await fetch(`${server}/${tileset}`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
-    const z = res.ok ? Number((await res.json())?.maxzoom) : NaN;
-    if (Number.isInteger(z) && z >= 0 && z <= MAX_ZOOM) {
-      zooms.set(key, { maxzoom: z, at: Date.now() });
-      return z;
-    }
-  } catch { /* the style's own zoom range, below */ }
+    res = await fetch(`${server}/${tileset}`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const z = Number((await res.json().catch(() => null))?.maxzoom);
+  if (Number.isInteger(z) && z >= 0 && z <= MAX_ZOOM) {
+    zooms.set(key, { maxzoom: z, at: Date.now() });
+    return z;
+  }
+  // It answered without a usable zoom: the style's own zoom range.
   return MAX_ZOOM;
 }
 
@@ -109,16 +113,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const tileset = process.env.BASEMAP_TILESET?.trim() ?? '';
   const configured = !!server && /^https?:\/\//.test(server) && TILESET.test(tileset);
 
+  if (path.length === 1 && path[0] === 'style') {
+    const maxzoom = configured ? await tilesetMaxzoom(server, tileset) : null;
+    // No tile server, or none answering: the backup, never cached, so ours is back as soon as it answers.
+    if (maxzoom === null) return NextResponse.json(backupStyle, { headers: { 'Cache-Control': 'no-store' } });
+    return new NextResponse(styleFor(publicOrigin(req), tileset, maxzoom), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
+    });
+  }
   if (!configured) {
     return NextResponse.json(
       { error: 'No tile server is set up: set BASEMAP_URL and BASEMAP_TILESET (see .env.example).' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
-  }
-  if (path.length === 1 && path[0] === 'style') {
-    return new NextResponse(styleFor(publicOrigin(req), tileset, await tilesetMaxzoom(server, tileset)), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300, s-maxage=3600' },
-    });
   }
 
   const [kind, ...rest] = path;
