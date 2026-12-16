@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Layers, BarChart3, Newspaper, Search, X, Globe, MapPinned, Route, Radar, Satellite, Moon, Sun, ExternalLink, AlertTriangle, Activity, Database, Wifi, Play, Network, Crosshair, Bluetooth, Pentagon, Radio , PenLine, Orbit, Mountain } from 'lucide-react';
+import { Layers, BarChart3, Newspaper, Search, X, Globe, MapPinned, Route, Radar, Satellite, Moon, ExternalLink, AlertTriangle, Activity, Database, Wifi, Play, Network, Crosshair, Bluetooth, Pentagon, Radio , PenLine, Orbit, Mountain } from 'lucide-react';
 import { type TerrainStatus } from '@/lib/map-terrain';
 import { loadCameraCatalog, mergeCameraCatalog } from '@/lib/camera-catalog';
 import IntelFeed from '@/components/IntelFeed';
@@ -68,7 +68,6 @@ import { describeFlight, lidarFlightAt } from '@/lib/lidar/usgs';
 import type { TerrainBridge } from '@/lib/oi/assist/tools';
 import { isYouTubeUrl, youtubeEmbedUrl } from '@/lib/youtube';
 import { useLiveVideoId } from '@/lib/use-live-video';
-import { setLook as setBasemapLookState } from '@/lib/basemap/look-store';
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -497,10 +496,7 @@ export default function Dashboard() {
   const [terrainFocus, setTerrainFocus] = useState(0);
   const [terrainStatus, setTerrainStatus] = useState<TerrainStatus>('idle');
   const [terrainRetry, setTerrainRetry] = useState(0);
-  const [mapStyle, setMapStyle] = useState<'dark'|'light'|'satellite'>('dark');
-  /* The white globe: the map itself only ever hears "dark" or satellite; the
-     base map's light look is set through this store (see HazardLayers). */
-  useEffect(() => { setBasemapLookState(mapStyle === 'light' ? 'light' : 'dark'); }, [mapStyle]);
+  const [mapStyle, setMapStyle] = useState<'dark'|'satellite'>('dark');
   const [sweepData, setSweepData] = useState<any>(null);
   const [scanTargets, setScanTargets] = useState<any[]>([]);
   const [drawnPolygons, setDrawnPolygons] = useState<DrawnShape[]>([]);
@@ -1469,6 +1465,15 @@ export default function Dashboard() {
   return (
     <main className="fixed inset-0 w-full h-full bg-[var(--bg-void)] overflow-hidden">
 
+      {/* ── UNIVERSE ── the image behind the earth. It shows wherever the globe leaves space clear. */}
+      <img
+        src="/universe.jpg"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="absolute inset-0 z-0 h-full w-full select-none object-cover pointer-events-none"
+      />
+
       {/* ── SPLASH ── */}
       <AnimatePresence onExitComplete={() => setSplashGone(true)}>
         {showSplash && (
@@ -1838,8 +1843,7 @@ export default function Dashboard() {
           <ViewSegment layoutId="view-projection" active={mapProjection === 'globe'} onClick={() => setMapProjection('globe')} title="3D Globe" icon={Globe} label="3D" />
           <ViewSegment layoutId="view-projection" active={mapProjection === 'mercator'} onClick={selectFlatMap} title="2D Map" icon={MapPinned} label="2D" />
           <div className="w-px h-5 mx-1 bg-[var(--border-secondary)]" />
-          <ViewSegment layoutId="view-style" active={mapStyle === 'dark'} onClick={() => setMapStyle('dark')} title="Night Mode" icon={Moon} label="DARK" />
-          <ViewSegment layoutId="view-style" active={mapStyle === 'light'} onClick={() => setMapStyle('light')} title="Light Mode" icon={Sun} label="LIGHT" />
+          <ViewSegment layoutId="view-style" active={mapStyle === 'dark'} onClick={() => setMapStyle('dark')} title="Night Mode" icon={Moon} label="MAP" />
           <ViewSegment layoutId="view-style" active={mapStyle === 'satellite'} onClick={() => setMapStyle('satellite')} title="Satellite View" icon={Satellite} label="SAT" />
         </div>
 
