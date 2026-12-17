@@ -262,7 +262,7 @@ export default function AircraftCard({ ac, onClose, onMap }: {
       </div>
       {viewMode !== 'off' && (
         <div className="px-2.5 py-1.5 text-[8px] font-mono leading-snug tracking-[0.08em] text-[var(--text-muted)]">
-          {viewMode === 'chase' ? 'MODEL DRAWN 10× LIFE SIZE · ' : 'LEVEL VIEW, NO ROLL OR PITCH IN THE FEED · '}DRAG THE MAP TO LEAVE
+          {viewMode === 'chase' ? 'MODEL DRAWN 10× LIFE SIZE' : 'LEVEL VIEW, NO ROLL OR PITCH IN THE FEED'} · DRAG TO LOOK AROUND
         </div>
       )}
 

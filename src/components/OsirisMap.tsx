@@ -29,6 +29,7 @@ import type { SatState } from '@/lib/orbit';
 import { orbitUrl, readEphemeris } from '@/lib/satellite-live';
 import CctvPreviews, { type PreviewCamera } from '@/components/CctvPreviews';
 import MapControls from '@/components/MapControls';
+import { publishTraffic, trafficTime } from '@/lib/aircraft-view';
 import WindBar from '@/components/WindBar';
 import RainBar from '@/components/RainBar';
 import { DOCK } from '@/components/TimeBox';
@@ -2312,6 +2313,13 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     setGeo('private-fl', activeLayers.private ? toFeatures(data.private_flights, 2) : []);
     setGeo('jets', activeLayers.jets ? toFeatures(data.private_jets, 2) : []);
     setGeo('military', activeLayers.military ? toFeatures(data.military_flights) : []);
+    // The 3D and cockpit views tag the traffic around the selected aircraft from every flight, not the thinned map.
+    publishTraffic([
+      { list: activeLayers.flights ? data.commercial_flights ?? [] : [], at: trafficTime(data.commercial_flights, data.providers?.opensky_age_s) },
+      { list: activeLayers.private ? data.private_flights ?? [] : [], at: trafficTime(data.private_flights, data.providers?.opensky_age_s) },
+      { list: activeLayers.jets ? data.private_jets ?? [] : [], at: trafficTime(data.private_jets, data.providers?.opensky_age_s) },
+      { list: activeLayers.military ? data.military_flights ?? [] : [], at: trafficTime(data.military_flights, 0) },
+    ]);
   }, [mapReady, data.commercial_flights, data.private_flights, data.private_jets, data.military_flights, activeLayers.flights, activeLayers.private, activeLayers.jets, activeLayers.military]);
 
   /**

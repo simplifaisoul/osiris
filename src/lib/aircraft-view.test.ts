@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  approachPose, blendPlans, chasePlan, clampLookPitch, cockpitPlan, easeLook, flightPathDeg, lerpAngleDeg, lookKeyStep,
-  lookReadout, planCamera, poseAt, stepLook, wrapLookYaw, yawForHeading,
-  type AircraftPose, type AircraftViewState,
+  approachPose, blendPlans, CHASE_SCALE_MAX, CHASE_SCALE_MIN, chasePlan, clampLookPitch, cockpitPlan, dragLook, easeLook,
+  flightPathDeg, lerpAngleDeg, LOOK_REST, lookKeyStep, lookReadout, nearbyContacts, planCamera, poseAt, stepLook, VIEW_FOV_DEG,
+  trafficTime, viewSky, wheelChaseScale, wrapLookYaw, yawForHeading,
+  type AircraftPose, type AircraftViewState, type TrafficItem,
 } from './aircraft-view';
 
 const state = (over: Partial<AircraftViewState> = {}): AircraftViewState => ({
@@ -223,5 +224,94 @@ describe('looking around', () => {
     const low = chasePlan(pose(), 376, 800, 0, { yawDeg: 0, pitchDeg: 5 });
     const rest = chasePlan(pose(), 376, 800);
     expect(low.pitch).toBeGreaterThan(rest.pitch);
+  });
+});
+
+describe('dragging to look', () => {
+  it('turns the view against the drag, a field of view per screen height', () => {
+    const look = dragLook(LOOK_REST, 100, 0, 800);
+    expect(look.yawDeg).toBeCloseTo(-100 * (VIEW_FOV_DEG / 800), 6);
+    expect(dragLook(LOOK_REST, 0, -800, 800).pitchDeg).toBeLessThan(0);
+  });
+
+  it('wraps yaw and keeps pitch inside its limits', () => {
+    expect(dragLook({ yawDeg: 170, pitchDeg: 0 }, -400, 0, 400).yawDeg).toBeLessThan(0);
+    expect(dragLook(LOOK_REST, 0, 10_000, 400).pitchDeg).toBe(5);
+    expect(dragLook(LOOK_REST, 0, -10_000, 400).pitchDeg).toBe(-80);
+  });
+});
+
+describe('the 3D camera distance', () => {
+  it('moves back on a wheel down and in on a wheel up, within limits', () => {
+    expect(wheelChaseScale(1, 100)).toBeGreaterThan(1);
+    expect(wheelChaseScale(1, -100)).toBeLessThan(1);
+    expect(wheelChaseScale(CHASE_SCALE_MAX, 10_000)).toBe(CHASE_SCALE_MAX);
+    expect(wheelChaseScale(CHASE_SCALE_MIN, -10_000)).toBe(CHASE_SCALE_MIN);
+  });
+
+  it('puts the camera further back for a larger scale, never inside the clip distance', () => {
+    const near = chasePlan(pose(), 400, 800, 0, LOOK_REST, 1);
+    const far = chasePlan(pose(), 400, 800, 0, LOOK_REST, 3);
+    expect(far.zoom).toBeLessThan(near.zoom);
+    const tiny = chasePlan(pose({ altM: 12_000 }), 20, 800, 0, LOOK_REST, 0.1);
+    const floor = chasePlan(pose({ altM: 12_000 }), 20, 800, 0, LOOK_REST, 1);
+    expect(tiny.zoom).toBeCloseTo(floor.zoom, 6);
+  });
+});
+
+describe('the sky in the views', () => {
+  const lum = (hex: string) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16);
+  it('is near black at night, blue by day, amber on the horizon at sunset', () => {
+    const night = viewSky(-0.5), dusk = viewSky(0), day = viewSky(0.8);
+    expect(lum(night['sky-color'])).toBeLessThan(lum(dusk['sky-color']));
+    expect(lum(dusk['sky-color'])).toBeLessThan(lum(day['sky-color']));
+    const [r, , b] = [1, 3, 5].map(i => parseInt(dusk['horizon-color'].slice(i, i + 2), 16));
+    expect(r).toBeGreaterThan(b);
+    expect(day['sky-color']).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('changes smoothly through sunrise', () => {
+    const a = lum(viewSky(-0.01)['horizon-color']), b = lum(viewSky(0.01)['horizon-color']);
+    expect(Math.abs(a - b)).toBeLessThan(30);
+  });
+});
+
+describe('nearby contacts', () => {
+  const plane = (icao24: string, lng: number, lat: number, alt = 9000, extra: Partial<TrafficItem> = {}): TrafficItem =>
+    ({ icao24, callsign: `CS${icao24} `, lng, lat, alt, heading: 0, speed_knots: 0, ...extra });
+  const NOW = 1_000_000;
+
+  it('lists the airborne aircraft around, nearest first, each once and never itself', () => {
+    const list = nearbyContacts([{ list: [
+      plane('self', 10, 50), plane('far', 10, 51), plane('near', 10.1, 50), plane('near', 10.1, 50),
+      plane('ground', 10.05, 50, 0), plane('parked', 10.05, 50, 300, { grounded: true }),
+    ], at: NOW }], { icao24: 'SELF', lng: 10, lat: 50 }, NOW);
+    expect(list.map(c => c.id)).toEqual(['near', 'far']);
+    expect(list[0].callsign).toBe('CSNEAR');
+    expect(list[0].distM).toBeGreaterThan(7000);
+    expect(list[0].distM).toBeLessThan(7300);
+  });
+
+  it('leaves out what is too far and keeps to the limit', () => {
+    const many = Array.from({ length: 40 }, (_, i) => plane(`p${i}`, 10 + i * 0.01, 50));
+    expect(nearbyContacts([{ list: many, at: NOW }], { icao24: 'x', lng: 10, lat: 50 }, NOW, 150_000, 5)).toHaveLength(5);
+    expect(nearbyContacts([{ list: [plane('away', 14, 50)], at: NOW }], { icao24: 'x', lng: 10, lat: 50 }, NOW)).toHaveLength(0);
+  });
+
+  it('moves an old position on along its track', () => {
+    // 450 kt due north for 60 s is about 13.9 km.
+    const [c] = nearbyContacts([{ list: [plane('n', 10, 50, 9000, { heading: 0, speed_knots: 450 })], at: NOW - 60_000 }], { icao24: 'x', lng: 10, lat: 50 }, NOW);
+    expect(c.lat).toBeGreaterThan(50.12);
+    expect(c.distM).toBeGreaterThan(13_500);
+    expect(c.distM).toBeLessThan(14_300);
+  });
+});
+
+describe('traffic time', () => {
+  it('stamps a list once, less the age the feed reports', () => {
+    const list: TrafficItem[] = [];
+    expect(trafficTime(list, 120, 1_000_000)).toBe(880_000);
+    expect(trafficTime(list, 0, 5_000_000)).toBe(880_000);
+    expect(trafficTime([], null, 2_000_000)).toBe(2_000_000);
   });
 });

@@ -198,11 +198,12 @@ export function cockpitPlan(pose: AircraftPose, pathDeg: number, viewportH: numb
 
 /**
  * 3D: the camera behind and above the aircraft, looking at it. `lengthVisM` is
- * the model's drawn length; the camera keeps three lengths back, and at least
- * 7% of the altitude, since MapLibre clips anything nearer than about 4.5% of it.
+ * the model's drawn length; the camera keeps three lengths back (times
+ * `distanceScale`, the operator's wheel), and at least 7% of the altitude,
+ * since MapLibre clips anything nearer than about 4.5% of it.
  */
-export function chasePlan(pose: AircraftPose, lengthVisM: number, viewportH: number, groundM = 0, look: Look = LOOK_REST): CameraPlan {
-  const back0 = Math.max(3 * lengthVisM, 0.07 * Math.max(pose.altM, 300));
+export function chasePlan(pose: AircraftPose, lengthVisM: number, viewportH: number, groundM = 0, look: Look = LOOK_REST, distanceScale = 1): CameraPlan {
+  const back0 = Math.max(3 * lengthVisM * distanceScale, 0.07 * Math.max(pose.altM, 300));
   const up0 = Math.max(0.9 * lengthVisM, 0.3 * back0);
   // A look turns the camera round the aircraft on a sphere of the same radius: yaw swings it
   // round, pitch raises or lowers it, and it keeps looking at the aircraft.
@@ -375,3 +376,191 @@ export function setLook(next: Look): void {
 }
 
 export const resetLook = (): void => setLook(LOOK_REST);
+
+// ── Dragging to look ───────────────────────────────────────────────────────
+// Dragging moves the picture with the pointer, as in a street-level viewer:
+// drag right and the view turns left. One pixel is one pixel's worth of the
+// camera's field of view, so the ground stays under the pointer.
+
+/** The map camera's vertical field of view, degrees. */
+export const VIEW_FOV_DEG = 36.87;
+
+/** The look after dragging `dx`, `dy` pixels from where a drag began. */
+export function dragLook(start: Look, dx: number, dy: number, viewportH: number): Look {
+  const degPerPx = VIEW_FOV_DEG / Math.max(viewportH, 200);
+  return { yawDeg: wrapLookYaw(start.yawDeg - dx * degPerPx), pitchDeg: clampLookPitch(start.pitchDeg + dy * degPerPx) };
+}
+
+// ── How far back the 3D camera sits ────────────────────────────────────────
+
+export const CHASE_SCALE_MIN = 0.6;
+export const CHASE_SCALE_MAX = 5;
+
+/** The chase distance after one wheel movement of `deltaY` (down moves the camera back). */
+export function wheelChaseScale(scale: number, deltaY: number): number {
+  const next = scale * Math.exp(clamp(deltaY, -200, 200) * 0.002);
+  return clamp(next, CHASE_SCALE_MIN, CHASE_SCALE_MAX);
+}
+
+let chaseScale = 1;
+export const getChaseScale = (): number => chaseScale;
+export function setChaseScale(next: number): void { chaseScale = clamp(next, CHASE_SCALE_MIN, CHASE_SCALE_MAX); }
+
+// ── The sky in the views ───────────────────────────────────────────────────
+// The overview globe keeps space black. Down at an aircraft the sky is lit
+// by the sun where the aircraft is: deep blue by day, amber along the horizon
+// at sunrise and sunset, near black at night. Colours stay dark enough for
+// the HUD and the dark map.
+
+type Rgb = [number, number, number];
+const SKY_KEYS: Array<{ at: number; sky: Rgb; horizon: Rgb; fog: Rgb }> = [
+  // `at` is the sine of the sun's elevation.
+  { at: -0.12, sky: [2, 4, 10], horizon: [12, 18, 32], fog: [8, 12, 22] },
+  { at: 0, sky: [10, 18, 44], horizon: [146, 82, 42], fog: [44, 32, 38] },
+  { at: 0.17, sky: [12, 50, 98], horizon: [112, 150, 186], fog: [70, 98, 128] },
+];
+
+const hex = (c: Rgb) => `#${c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('')}`;
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+export interface ViewSky {
+  'sky-color': string;
+  'horizon-color': string;
+  'fog-color': string;
+  'sky-horizon-blend': number;
+  'horizon-fog-blend': number;
+  'fog-ground-blend': number;
+  'atmosphere-blend': number;
+}
+
+/** The sky for a sun whose elevation has sine `sunSin` (above zero by day). */
+export function viewSky(sunSin: number): ViewSky {
+  const s = Number.isFinite(sunSin) ? sunSin : -1;
+  let i = 0;
+  while (i < SKY_KEYS.length - 2 && s > SKY_KEYS[i + 1].at) i++;
+  const a = SKY_KEYS[i], b = SKY_KEYS[i + 1];
+  const t = clamp((s - a.at) / (b.at - a.at), 0, 1);
+  return {
+    'sky-color': hex(mix(a.sky, b.sky, t)),
+    'horizon-color': hex(mix(a.horizon, b.horizon, t)),
+    'fog-color': hex(mix(a.fog, b.fog, t)),
+    'sky-horizon-blend': 0.6,
+    'horizon-fog-blend': 0.6,
+    'fog-ground-blend': 0.4,
+    'atmosphere-blend': 0,
+  };
+}
+
+// ── Other aircraft around the selected one ─────────────────────────────────
+
+export interface Contact {
+  id: string;
+  callsign: string;
+  lng: number;
+  lat: number;
+  altM: number;
+  distM: number;
+}
+
+/** A contact where the camera draws it, in CSS pixels from the map's top left. */
+export interface ContactOnScreen extends Contact {
+  x: number;
+  y: number;
+}
+
+/** Great-circle distance in metres. */
+export function distanceM(a: { lng: number; lat: number }, b: { lng: number; lat: number }): number {
+  const dLat = (b.lat - a.lat) * DEG;
+  const dLng = (b.lng - a.lng) * DEG;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * DEG) * Math.cos(b.lat * DEG) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** One aircraft as the flights feed has it: what the map draws, before any thinning. */
+export interface TrafficItem {
+  icao24?: string;
+  callsign?: string;
+  lng: number;
+  lat: number;
+  /** Metres. */
+  alt?: number;
+  heading?: number;
+  speed_knots?: number | null;
+  grounded?: boolean;
+}
+
+/** A list of aircraft and when its positions were true (epoch ms). */
+export interface TrafficSet { list: TrafficItem[]; at: number }
+
+/** Traffic positions are moved on along their track for at most this long. */
+const MAX_TRAFFIC_CARRY_S = 900;
+
+let traffic: TrafficSet[] = [];
+
+const trafficStamps = new WeakMap<object, number>();
+
+/**
+ * When a flight list's positions were true: when the page first had that
+ * list, less the age the feed reports for it (seconds). The same list keeps
+ * its time, so switching a layer on again does not make old positions new.
+ */
+export function trafficTime(list: unknown, ageS: unknown, nowMs = Date.now()): number {
+  if (!list || typeof list !== 'object') return nowMs;
+  let at = trafficStamps.get(list);
+  if (at === undefined) {
+    const age = Number(ageS);
+    at = nowMs - (Number.isFinite(age) && age > 0 ? Math.min(age, 3600) * 1000 : 0);
+    trafficStamps.set(list, at);
+  }
+  return at;
+}
+
+/** The map's flight lists, unthinned, for the views to find the traffic around the aircraft. */
+export function publishTraffic(sets: TrafficSet[]): void { traffic = sets; }
+export const getTraffic = (): TrafficSet[] => traffic;
+
+/**
+ * The airborne aircraft nearest `self`, closest first: each once, never
+ * `self`, none on the ground. Each is moved on along its track from when its
+ * position was true, as the map's snapshot can be minutes old.
+ */
+export function nearbyContacts(sets: TrafficSet[], self: { icao24: string; lng: number; lat: number }, nowMs: number, maxDistM = 150_000, limit = 24): Contact[] {
+  const seen = new Set<string>([self.icao24.toLowerCase()]);
+  const out: Contact[] = [];
+  // A cheap box first: 150 km is under 1.4° of latitude, and an aircraft covers well under 2° in 15 minutes.
+  const boxLat = maxDistM / 111_000 + 2;
+  for (const { list, at } of sets) {
+    const dt = clamp((nowMs - at) / 1000, 0, MAX_TRAFFIC_CARRY_S);
+    for (const a of list) {
+      const id = typeof a?.icao24 === 'string' ? a.icao24.toLowerCase() : '';
+      if (!id || seen.has(id) || !Number.isFinite(a.lng) || !Number.isFinite(a.lat)) continue;
+      if (Math.abs(a.lat - self.lat) > boxLat) continue;
+      const altM = Number(a.alt);
+      if (!(altM > 30) || a.grounded === true) continue;
+      seen.add(id);
+      let { lng, lat } = a;
+      const kt = Number(a.speed_knots);
+      if (dt > 0 && kt > 40 && Number.isFinite(a.heading)) ({ lng, lat } = travel(lat, lng, a.heading as number, kt * KT_TO_MS * dt));
+      const distM = distanceM(self, { lng, lat });
+      if (distM > maxDistM) continue;
+      out.push({ id, callsign: String(a.callsign || id).trim().toUpperCase(), lng, lat, altM, distM });
+    }
+  }
+  return out.sort((a, b) => a.distM - b.distM).slice(0, limit);
+}
+
+let onScreen: ContactOnScreen[] = [];
+const onScreenListeners = new Set<(list: ContactOnScreen[]) => void>();
+
+export const getContactsOnScreen = (): ContactOnScreen[] => onScreen;
+
+export function subscribeContactsOnScreen(listener: (list: ContactOnScreen[]) => void): () => void {
+  onScreenListeners.add(listener);
+  return () => { onScreenListeners.delete(listener); };
+}
+
+/** Called by the 3D layer each frame it draws, with where the contacts landed. */
+export function publishContactsOnScreen(list: ContactOnScreen[]): void {
+  onScreen = list;
+  onScreenListeners.forEach(l => l(list));
+}

@@ -2,7 +2,7 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from
 import { MercatorCoordinate } from 'maplibre-gl';
 import type * as ThreeNS from 'three';
 import { buildAircraftModel, type AircraftSpec } from './aircraft-models';
-import { MODEL_SCALE, yawForHeading, type AircraftPose } from './aircraft-view';
+import { MODEL_SCALE, publishContactsOnScreen, yawForHeading, type AircraftPose, type Contact, type ContactOnScreen } from './aircraft-view';
 
 /**
  * OSIRIS — the selected aircraft as a 3D model on the map
@@ -31,6 +31,25 @@ export interface AircraftLayer extends CustomLayerInterface {
   setModel(spec: AircraftSpec | null): void;
   /** Where it is and which way it points; null draws none. */
   setPose(pose: AircraftPose | null): void;
+  /**
+   * Other aircraft to place on screen. Each frame the layer works out where
+   * the camera draws them, at their altitude, and publishes that for the HUD.
+   */
+  setContacts(list: Contact[]): void;
+}
+
+/**
+ * Where a point at `altM` lands on screen, in CSS pixels, through the map's
+ * matrix; null behind the camera or well off screen.
+ */
+function toScreen(m: ArrayLike<number>, c: Contact, w: number, h: number): { x: number; y: number } | null {
+  const p = MercatorCoordinate.fromLngLat({ lng: c.lng, lat: c.lat }, c.altM);
+  const cw = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+  if (!(cw > 0)) return null;
+  const nx = (m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]) / cw;
+  const ny = (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / cw;
+  if (Math.abs(nx) > 1.05 || Math.abs(ny) > 1.05) return null;
+  return { x: ((nx + 1) / 2) * w, y: ((1 - ny) / 2) * h };
 }
 
 interface Shown { object: ThreeNS.Object3D; dispose: () => void; tick: (dt: number) => void }
@@ -49,6 +68,7 @@ export function createAircraftLayer(id: string): AircraftLayer {
   let pose: AircraftPose | null = null;
   let gone = true;
   let lastTick = 0;
+  let contacts: Contact[] = [];
 
   const install = (built: Shown) => {
     if (!scene) { built.dispose(); return; }
@@ -99,6 +119,8 @@ export function createAircraftLayer(id: string): AircraftLayer {
 
     onRemove() {
       gone = true;
+      contacts = [];
+      publishContactsOnScreen([]);
       if (current && scene) { scene.remove(current.built.object); current.built.dispose(); }
       current = null;
       requested = '';
@@ -123,11 +145,30 @@ export function createAircraftLayer(id: string): AircraftLayer {
       map?.triggerRepaint();
     },
 
+    setContacts(list: Contact[]) {
+      contacts = list;
+      if (!list.length) publishContactsOnScreen([]);
+      map?.triggerRepaint();
+    },
+
     render(_context: WebGL2RenderingContext | WebGLRenderingContext, args: CustomRenderMethodInput) {
-      if (!three || !renderer || !scene || !camera || !current || !pose || !gl) return;
       const proj = args?.defaultProjectionData;
       const matrix = proj?.fallbackMatrix ?? proj?.mainMatrix;
       if (!matrix) return;
+
+      // Traffic first: the cockpit draws no model but still wants its tags.
+      if (contacts.length && map) {
+        const canvas = map.getCanvas();
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        const shown: ContactOnScreen[] = [];
+        for (const c of contacts) {
+          const at = toScreen(matrix as ArrayLike<number>, c, w, h);
+          if (at) shown.push({ ...c, ...at });
+        }
+        publishContactsOnScreen(shown);
+      }
+
+      if (!three || !renderer || !scene || !camera || !current || !pose || !gl) return;
 
       const at = MercatorCoordinate.fromLngLat({ lng: pose.lng, lat: pose.lat }, Math.max(pose.altM, 0));
       const s = at.meterInMercatorCoordinateUnits() * MODEL_SCALE;

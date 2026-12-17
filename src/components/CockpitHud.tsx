@@ -5,7 +5,8 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react'
 import type { Map as MlMap } from 'maplibre-gl';
 import {
   flightPathDeg, getAircraftView, getLook, getViewMode, LOOK_REST, lookIsOffset, lookKeyStep, lookReadout, poseAt,
-  resetLook, setLook, setViewMode, stepLook, subscribeLook, subscribeViewMode, wrapLookYaw, type LookStep,
+  resetLook, setLook, setViewMode, stepLook, subscribeContactsOnScreen, subscribeLook, subscribeViewMode, wrapLookYaw,
+  type ContactOnScreen, type LookStep,
 } from '@/lib/aircraft-view';
 import { getVision, nextVision, setVision, subscribeVision, visionLabel } from '@/lib/cockpit-vision';
 import CockpitVision from '@/components/CockpitVision';
@@ -23,7 +24,11 @@ import CockpitVision from '@/components/CockpitVision';
  *
  * Keys, while a view is open: arrows look (Shift: 45°), R resets the look,
  * V cycles the vision, Esc leaves the view. They are taken before the map
- * sees them, so an arrow does not pan the map out of the view.
+ * sees them, so an arrow does not pan the map out of the view. Dragging the
+ * map looks around too (see aircraft-follow).
+ *
+ * Other aircraft nearby are tagged where they fly: callsign, height and
+ * distance, with an arrow when they are above or below.
  */
 
 const HUD = 'var(--cyan-primary, #00E5FF)';
@@ -126,6 +131,74 @@ function Attitude({ w, h, snap }: { w: number; h: number; snap: Snap }) {
   );
 }
 
+const FT_PER_M_TAG = 1 / 0.3048;
+/** About how wide a tag's text runs to the right of its marker. */
+const TAG_W = 96;
+
+function heightTag(altM: number): string {
+  const ft = altM * FT_PER_M_TAG;
+  return ft >= 10_000 ? `FL${String(Math.round(ft / 100)).padStart(3, '0')}` : `${(Math.round(ft / 100) * 100).toLocaleString('en-US')} FT`;
+}
+
+function distanceTag(m: number): string {
+  const km = m / 1000;
+  return km < 10 ? `${km.toFixed(1)} KM` : `${Math.round(km)} KM`;
+}
+
+/**
+ * The tags of the aircraft around, moved every frame without React: the 3D
+ * layer publishes where each one lands as it draws, and this places a pool of
+ * elements there, so the tags never lag the picture.
+ */
+function ContactTags() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const make = () => {
+      const tag = document.createElement('div');
+      tag.className = 'absolute left-0 top-0 font-mono leading-tight will-change-transform';
+      tag.style.color = HUD;
+      tag.style.textShadow = GLOW.textShadow;
+      tag.innerHTML = '<span style="position:absolute;left:-4px;top:-4px;width:8px;height:8px;border:1px solid currentColor;transform:rotate(45deg)"></span>'
+        + '<span style="position:absolute;left:9px;top:-10px;white-space:nowrap"><b style="font-size:9px;letter-spacing:0.08em"></b><br><span style="font-size:8px;letter-spacing:0.06em;opacity:0.8"></span></span>';
+      return tag;
+    };
+    return subscribeContactsOnScreen((list: ContactOnScreen[]) => {
+      const el = box.current;
+      if (!el) return;
+      while (el.children.length < list.length) el.appendChild(make());
+      const own = getAircraftView();
+      const ownAlt = own ? poseAt(own, performance.now()).altM : null;
+      // Tags stay where the picture is clear: off the header and heading tape, the side rails,
+      // the controls along the bottom and the aircraft card.
+      const host = el.getBoundingClientRect();
+      const wide = host.width >= 768;
+      const top = wide ? 146 : 222, bottom = host.height - (wide ? 130 : 200);
+      const left = wide ? 60 : 8, right = host.width - (wide ? 80 : 8) - TAG_W;
+      // The track, position and look lines under the heading tape.
+      const textBottom = wide ? 200 : 258, mid = host.width / 2;
+      const underText = (x: number, y: number) => y < textBottom && x > mid - 130 - TAG_W && x < mid + 130;
+      const card = document.querySelector('[role="dialog"][aria-label^="Aircraft "]')?.getBoundingClientRect();
+      const underCard = (x: number, y: number) => !!card && x + host.left > card.left - TAG_W && x + host.left < card.right
+        && y + host.top > card.top - 12 && y + host.top < card.bottom + 12;
+      for (let i = 0; i < el.children.length; i++) {
+        const tag = el.children[i] as HTMLElement;
+        const c = list[i];
+        if (!c || c.x < left || c.x > right || c.y < top || c.y > bottom || underText(c.x, c.y) || underCard(c.x, c.y)) { tag.style.display = 'none'; continue; }
+        tag.style.display = '';
+        tag.style.transform = `translate(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px)`;
+        tag.style.opacity = String(Math.max(0.45, 1 - c.distM / 200_000));
+        const rel = ownAlt === null ? '' : c.altM > ownAlt + 300 ? '▲ ' : c.altM < ownAlt - 300 ? '▼ ' : '';
+        const name = tag.querySelector('b')!;
+        const line = tag.querySelector('b + br + span')!;
+        if (name.textContent !== c.callsign) name.textContent = c.callsign;
+        const text = `${rel}${heightTag(c.altM)} · ${distanceTag(c.distM)}`;
+        if (line.textContent !== text) line.textContent = text;
+      }
+    });
+  }, []);
+  return <div ref={box} className="absolute inset-0 overflow-hidden" aria-hidden="true" />;
+}
+
 function Readout({ label, value, sub, align = 'left' }: { label: string; value: string; sub?: string; align?: 'left' | 'right' }) {
   return (
     <div className="min-w-[78px] rounded border bg-black/45 px-2 py-1 font-mono backdrop-blur-sm" style={{ borderColor: EDGE, color: HUD, textAlign: align }}>
@@ -193,7 +266,8 @@ export default function CockpitHud({ mapRef }: { mapRef: React.RefObject<MlMap |
 
   // The readouts, twenty times a second: the aircraft carried on, and the camera as it is.
   useEffect(() => {
-    if (!active) { setSnap(null); return; }
+    // Off, the HUD draws nothing; on again, the first tick below replaces what is left from before.
+    if (!active) return;
     const tick = () => {
       const st = getAircraftView();
       const map = mapRef.current;
@@ -245,6 +319,7 @@ export default function CockpitHud({ mapRef }: { mapRef: React.RefObject<MlMap |
   return (
     <div ref={box} className="pointer-events-none absolute inset-0 z-[300]" role="group" aria-label="Flight HUD">
       <CockpitVision mapRef={mapRef} vision={vision} />
+      <ContactTags />
       {snap && mode === 'cockpit' && size.w > 0 && <Attitude w={size.w} h={size.h} snap={snap} />}
 
       <div className="absolute inset-x-0 top-[180px] md:top-[104px]" style={{ color: HUD }}>
@@ -282,7 +357,7 @@ export default function CockpitHud({ mapRef }: { mapRef: React.RefObject<MlMap |
         <button type="button" className={textButton} style={{ borderColor: 'rgba(255,255,255,0.35)', color: '#fff' }} onClick={() => setViewMode('off')} title="Leave the view (Esc)">EXIT</button>
       </div>
       <div className="absolute bottom-12 left-1/2 hidden -translate-x-1/2 whitespace-nowrap font-mono text-[8px] tracking-[0.14em] opacity-70 md:block" style={{ color: HUD }}>
-        ARROWS LOOK · SHIFT 45° · R RESET · V VISION · ESC EXIT
+        DRAG OR ARROWS LOOK · SHIFT 45° · {mode === 'chase' ? 'WHEEL DISTANCE · ' : ''}R RESET · V VISION · ESC EXIT
       </div>
     </div>
   );
