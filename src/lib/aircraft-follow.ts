@@ -4,9 +4,9 @@ import { createAircraftLayer } from './aircraft-3d-layer';
 import { sunElevation } from './live-clouds';
 import {
   approachPose, blendPlans, chasePlan, cockpitPlan, dragLook, easeLook, flightPathDeg, getAircraftView, getChaseScale,
-  getLook, getTraffic, getViewMode, LOOK_REST, MAX_PITCH_DEG, MODEL_SCALE, nearbyContacts, poseAt, resetLook, setChaseScale, setLook,
-  setViewMode, subscribeAircraftView, subscribeViewMode, viewSky, wheelChaseScale,
-  type AircraftPose, type CameraPlan, type Look,
+  earthEdgeY, getLook, getTraffic, getViewMode, LOOK_REST, MAX_PITCH_DEG, MODEL_SCALE, nearbyContacts, planAltM, poseAt, resetLook,
+  setChaseScale, setLook, setViewMode, skyBackdrop, skyStrength, subscribeAircraftView, subscribeViewMode, viewSky, wheelChaseScale,
+  type AircraftPose, type CameraPlan, type Look, type ViewSky,
 } from './aircraft-view';
 
 /**
@@ -50,6 +50,8 @@ export function attachAircraftFollow(map: MlMap): () => void {
   let skyAt = 0;
   /** What the map had before the view changed it, to put back after. */
   let saved: { sky: unknown; visibility: Map<string, unknown> } | null = null;
+  let sky: ViewSky | null = null;
+  let backdrop = '';
   let drag: { id: number; x: number; y: number; look: Look } | null = null;
 
   const setMarkers = (show: boolean) => {
@@ -77,10 +79,19 @@ export function attachAircraftFollow(map: MlMap): () => void {
     for (const [id, value] of saved.visibility) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', value === 'none' ? 'none' : 'visible');
     try { map.setSky((saved.sky ?? {}) as Parameters<MlMap['setSky']>[0]); } catch { /* the style is going */ }
     saved = null;
+    sky = null;
+    setBackdrop('');
   };
   const paintSky = (pose: AircraftPose) => {
     const sun = sunElevation(Date.now())((pose.lat * Math.PI) / 180, (pose.lng * Math.PI) / 180);
-    try { map.setSky(viewSky(sun)); } catch { /* sky not supported here */ }
+    sky = viewSky(sun);
+    try { map.setSky(sky); } catch { /* sky not supported here */ }
+  };
+  // The sky behind the map, which the globe leaves black (see skyBackdrop).
+  const setBackdrop = (css: string) => {
+    if (css === backdrop) return;
+    backdrop = css;
+    map.getCanvas().style.background = css;
   };
 
   // ── The pointer, while a view is open ────────────────────────────────────
@@ -143,6 +154,10 @@ export function attachAircraftFollow(map: MlMap): () => void {
     map.jumpTo({ center: [cam.center.lng, cam.center.lat], zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch });
 
     if (now - skyAt > SKY_EVERY_MS) { skyAt = now; paintSky(shown); }
+    if (sky) {
+      const altM = planAltM(cam, height);
+      setBackdrop(skyBackdrop(sky, earthEdgeY(altM, 90 - cam.pitch, height), height, skyStrength(altM)));
+    }
     if (now - contactsAt > CONTACTS_EVERY_MS) {
       contactsAt = now;
       layer.setContacts(nearbyContacts(getTraffic(), { icao24: state.icao24, lng: shown.lng, lat: shown.lat }, Date.now()));

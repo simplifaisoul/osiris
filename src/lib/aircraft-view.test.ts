@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  approachPose, blendPlans, CHASE_SCALE_MAX, CHASE_SCALE_MIN, chasePlan, clampLookPitch, cockpitPlan, dragLook, easeLook,
-  flightPathDeg, lerpAngleDeg, LOOK_REST, lookKeyStep, lookReadout, nearbyContacts, planCamera, poseAt, stepLook, VIEW_FOV_DEG,
-  trafficTime, viewSky, wheelChaseScale, wrapLookYaw, yawForHeading,
+  approachPose, blendPlans, CHASE_SCALE_MAX, CHASE_SCALE_MIN, chasePlan, clampLookPitch, cockpitPlan, dragLook, earthEdgeY, easeLook,
+  flightPathDeg, lerpAngleDeg, LOOK_REST, lookKeyStep, lookReadout, nearbyContacts, planAltM, planCamera, poseAt, skyBackdrop,
+  skyStrength, stepLook, VIEW_FOV_DEG, trafficTime, viewSky, wheelChaseScale, wrapLookYaw, yawForHeading,
   type AircraftPose, type AircraftViewState, type TrafficItem,
 } from './aircraft-view';
 
@@ -313,5 +313,40 @@ describe('traffic time', () => {
     expect(trafficTime(list, 120, 1_000_000)).toBe(880_000);
     expect(trafficTime(list, 0, 5_000_000)).toBe(880_000);
     expect(trafficTime([], null, 2_000_000)).toBe(2_000_000);
+  });
+});
+
+describe('sky behind the globe', () => {
+  it('works the camera height back out of a plan', () => {
+    const plan = planCamera({ lng: 135, lat: 35, altM: 11_600, bearingDeg: 257, pitchDeg: 83, viewportH: 827 });
+    // planCamera scales by the aircraft's latitude, this by the centre's ahead of it: within half a percent.
+    expect(Math.abs(planAltM(plan, 827) / 11_600 - 1)).toBeLessThan(0.005);
+  });
+
+  it('puts the Earth\'s edge below level by the dip for the height', () => {
+    // From 11.6 km the edge is about 3.45° down: looking that far down puts it mid-screen.
+    expect(earthEdgeY(11_600, 3.45, 800)).toBeCloseTo(400, 0);
+    // Looking 7° down, it sits above the middle, by the tangent of the difference.
+    const f = 400 / Math.tan((VIEW_FOV_DEG / 2) * Math.PI / 180);
+    expect(earthEdgeY(11_600, 7, 800)).toBeCloseTo(400 - f * Math.tan(3.55 * Math.PI / 180), 0);
+    // Near the ground the edge is nearly level: 10 m up it is a tenth of a degree down.
+    expect(earthEdgeY(10, 0, 800)).toBeGreaterThan(400);
+    expect(earthEdgeY(10, 0, 800)).toBeLessThan(403);
+  });
+
+  it('shows the sky in the air and none from space', () => {
+    expect(skyStrength(11_000)).toBe(1);
+    expect(skyStrength(40_000)).toBeCloseTo(0.5);
+    expect(skyStrength(500_000)).toBe(0);
+  });
+
+  it('blends the horizon colour at the edge into the sky colour above', () => {
+    const sky = viewSky(0.8);
+    const css = skyBackdrop(sky, 300, 800);
+    expect(css.startsWith('linear-gradient(to bottom, ')).toBe(true);
+    expect(css).toContain(`${sky['sky-color']} 60.0px`); // 0.6 × half the height above the edge
+    expect(css).toContain(`${sky['horizon-color']} 300.0px`);
+    // From space it is all the page's black.
+    expect(skyBackdrop(sky, 300, 800, 0).match(/#[0-9a-f]{6}/g)).toEqual(['#04040a', '#04040a', '#04040a', '#04040a']);
   });
 });

@@ -451,6 +451,45 @@ export function viewSky(sunSin: number): ViewSky {
   };
 }
 
+// On the globe MapLibre fades its own sky out (it draws one only on the flat
+// map), which leaves the page's black above the Earth's edge. So the views
+// paint the sky as a gradient on the map canvas, behind what MapLibre draws:
+// horizon colour at the edge, rising into the sky colour. On the canvas the
+// vision filters tint it with the ground.
+
+const EARTH_RADIUS_M = 6_371_008.8;
+/** The page behind the globe (--bg-void), which the sky fades from. */
+const SPACE: Rgb = [4, 4, 10];
+
+/** The camera's height above the ground for a plan: `planCamera` worked back. */
+export function planAltM(plan: CameraPlan, viewportH: number): number {
+  const distPx = CAMERA_DISTANCE_PER_HEIGHT * Math.max(viewportH, 200);
+  const distM = (distPx * EARTH_CIRCUMFERENCE_M * Math.cos(plan.center.lat * DEG)) / (TILE_SIZE * 2 ** plan.zoom);
+  return distM * Math.cos(plan.pitch * DEG);
+}
+
+/** Where the Earth's edge falls, in pixels from the top, for a camera `altM` up looking `lookDownDeg` below level. */
+export function earthEdgeY(altM: number, lookDownDeg: number, viewportH: number): number {
+  const dipDeg = Math.acos(EARTH_RADIUS_M / (EARTH_RADIUS_M + Math.max(0, altM))) / DEG;
+  const focalPx = viewportH / 2 / Math.tan((VIEW_FOV_DEG / 2) * DEG);
+  return viewportH / 2 - focalPx * Math.tan(clamp(lookDownDeg - dipDeg, -89, 89) * DEG);
+}
+
+/** How much sky a camera `altM` up sees: all of it in the air, none from space. */
+export const skyStrength = (altM: number): number => clamp((60_000 - altM) / 40_000, 0, 1);
+
+/** The CSS background for the sky above an edge at `edgeY`, mixed from space black by `strength`. */
+export function skyBackdrop(sky: ViewSky, edgeY: number, viewportH: number, strength = 1): string {
+  const rgb = (c: string): Rgb => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+  const k = clamp(strength, 0, 1);
+  const top = mix(SPACE, rgb(sky['sky-color']), k);
+  const edge = mix(SPACE, rgb(sky['horizon-color']), k);
+  const blendPx = (sky['sky-horizon-blend'] * viewportH) / 2;
+  // MapLibre's own curve: (1 − d / blend)² of the horizon colour at d above the edge.
+  const stop = (d: number) => `${hex(mix(top, edge, (1 - d) ** 2))} ${(edgeY - d * blendPx).toFixed(1)}px`;
+  return `linear-gradient(to bottom, ${[1, 0.6, 0.3, 0].map(stop).join(', ')})`;
+}
+
 // ── Other aircraft around the selected one ─────────────────────────────────
 
 export interface Contact {
