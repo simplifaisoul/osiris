@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Minus, Plus } from 'lucide-react';
 import type { Map as MlMap } from 'maplibre-gl';
 import { createMapCameraControls, type CameraMove } from '@/lib/map-camera-controls';
+import { attachAircraftFollow } from '@/lib/aircraft-follow';
+import { getViewMode, subscribeViewMode } from '@/lib/aircraft-view';
+import CockpitHud from '@/components/CockpitHud';
 
 interface MapControlsProps {
   mapRef: React.RefObject<MlMap | null>;
@@ -16,6 +19,8 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
   const controller = useRef<ReturnType<typeof createMapCameraControls> | null>(null);
   const interact = useRef(onInteract);
   const [limits, setLimits] = useState({ min: false, max: false });
+  // On a phone the flight HUD's buttons need this corner; zooming would leave the view anyway.
+  const flying = useSyncExternalStore(subscribeViewMode, getViewMode, () => 'off' as const) !== 'off';
   useEffect(() => { interact.current = onInteract; }, [onInteract]);
 
   useEffect(() => {
@@ -39,13 +44,21 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
     };
   }, [mapRef]);
 
+  // The selected aircraft's 3D and cockpit views fly this map's camera; the card picks one.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    return attachAircraftFollow(map);
+  }, [mapRef]);
+
   const step = useCallback((move: CameraMove) => controller.current?.step(move), []);
   const press = useCallback((move: CameraMove) => controller.current?.press(move), []);
   const release = useCallback(() => controller.current?.release(), []);
   return (
+    <>
     <motion.div initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.3, delay: 0.4 }}
-      className="absolute right-2 bottom-[112px] md:bottom-12 z-[240] pointer-events-auto" data-map-controls>
+      className={`absolute right-2 bottom-[112px] md:bottom-12 z-[240] pointer-events-auto ${flying ? 'max-md:hidden' : ''}`} data-map-controls>
       <div role="group" aria-label="Map camera controls"
         className="flex items-center gap-[3px] p-[3px] rounded-xl border border-[var(--border-secondary)] bg-black/60 backdrop-blur-md shadow-lg transition-opacity opacity-85 hover:opacity-100 focus-within:opacity-100">
         <div className="flex flex-col gap-[3px]">
@@ -63,6 +76,8 @@ export default function MapControls({ mapRef, onInteract }: MapControlsProps) {
         </div>
       </div>
     </motion.div>
+    <CockpitHud mapRef={mapRef} />
+    </>
   );
 }
 

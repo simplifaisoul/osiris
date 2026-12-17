@@ -1,12 +1,13 @@
 'use client';
 
 import { ExternalLink, Plane, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import ViewBelow from '@/components/ViewBelow';
 import ModelView from '@/components/ModelView';
 import { colorSafe, compass, Field, PictureToggle, type Picture } from '@/components/CardBits';
 import { deadReckon, fixFromFeed, readLiveFix, type AircraftState, type LiveFix } from '@/lib/aircraft-live';
 import { aircraftModelSpec, buildAircraftModel } from '@/lib/aircraft-models';
+import { getViewMode, publishAircraftView, setViewMode, subscribeViewMode } from '@/lib/aircraft-view';
 
 /**
  * OSIRIS — selected aircraft readout
@@ -163,7 +164,19 @@ export default function AircraftCard({ ac, onClose, onMap }: {
 
   const typeCode = fix.typeCode ?? (identity && identity !== 'none' ? identity.typeCode : null)
     ?? (ac.feed.model && /^[A-Z0-9]{2,4}$/.test(ac.feed.model) ? ac.feed.model : null);
-  const spec = aircraftModelSpec(typeCode, { helicopter: /heli|rotor/i.test(ac.feed.aircraft_category ?? '') });
+  const helicopter = /heli|rotor/i.test(ac.feed.aircraft_category ?? '');
+  const spec = aircraftModelSpec(typeCode, { helicopter });
+
+  // Where it is, for the 3D and cockpit views, which fly the map's camera with it.
+  useEffect(() => {
+    publishAircraftView({
+      icao24: ac.icao24, callsign: ac.callsign, lng: s.lng, lat: s.lat,
+      altM: (s.altFt ?? 0) * 0.3048, trackDeg: s.trackDeg, gsKt: s.gsKt, vertRateFpm: s.vertRateFpm,
+      onGround: s.onGround, typeCode, helicopter, live: fix.source !== 'feed',
+    });
+  }, [s, ac.icao24, ac.callsign, typeCode, helicopter, fix.source]);
+  useEffect(() => () => { publishAircraftView(null); }, []);
+  const viewMode = useSyncExternalStore(subscribeViewMode, getViewMode, () => 'off' as const);
   const [picture, setPicture] = useState<Picture>('view');
   const toggle = <PictureToggle picture={picture} onChange={setPicture} accent={accent} />;
 
@@ -213,6 +226,7 @@ export default function AircraftCard({ ac, onClose, onMap }: {
         </button>
       </div>
 
+      {viewMode === 'off' && (
       <div className="mt-2">
         {picture === 'view' ? (
           <ViewBelow lat={s.lat} lng={s.lng} altKm={altKm} headingDeg={s.onGround ? null : s.trackDeg} accent={accent} corner={toggle} />
@@ -227,7 +241,34 @@ export default function AircraftCard({ ac, onClose, onMap }: {
           />
         )}
       </div>
+      )}
 
+      <div className="mt-2 grid grid-cols-2 border-y border-[var(--border-secondary)] text-[9px] font-mono font-bold tracking-[0.15em]">
+        {([['chase', '3D VIEW'], ['cockpit', 'COCKPIT']] as const).map(([m, text]) => {
+          const on = viewMode === m;
+          return (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setViewMode(on ? 'off' : m)}
+              aria-pressed={on}
+              className="py-2 transition-colors hover:brightness-125"
+              style={{ color: on ? '#000' : accent, background: on ? accent : `${accent}0f` }}
+            >
+              {text}
+            </button>
+          );
+        })}
+      </div>
+      {viewMode !== 'off' && (
+        <div className="px-2.5 py-1.5 text-[8px] font-mono leading-snug tracking-[0.08em] text-[var(--text-muted)]">
+          {viewMode === 'chase' ? 'MODEL DRAWN 10× LIFE SIZE' : 'LEVEL VIEW, NO ROLL OR PITCH IN THE FEED'} · DRAG TO LOOK AROUND
+        </div>
+      )}
+
+      {/* On a phone the card would cover the top of the view: while one is open it keeps
+          only its header and the view buttons, and the HUD shows the speed and height. */}
+      <div className={viewMode !== 'off' ? 'max-md:hidden' : undefined}>
       <div className="grid grid-cols-2 gap-x-2.5 gap-y-2 border-t border-[var(--border-secondary)] px-2.5 py-2.5">
         <Field
           label="ALTITUDE"
@@ -294,6 +335,7 @@ export default function AircraftCard({ ac, onClose, onMap }: {
             {text} <ExternalLink className="h-2.5 w-2.5" />
           </a>
         ))}
+      </div>
       </div>
     </div>
   );
