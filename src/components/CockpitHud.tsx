@@ -121,7 +121,7 @@ function Attitude({ w, h, snap }: { w: number; h: number; snap: Snap }) {
         );
       })}
       <path d={`M${cx - 7} ${cy} H${cx - 2} M${cx + 2} ${cy} H${cx + 7} M${cx} ${cy - 7} V${cy - 2} M${cx} ${cy + 2} V${cy + 7}`} strokeOpacity={0.8} />
-      {fpvX > 14 && fpvX < w - 14 && fpvY > 14 && fpvY < h - 14 && (
+      {fpvX > 14 && fpvX < w - 14 && fpvY > (w >= 768 ? 200 : 252) && fpvY < h - 14 && (
         <g strokeWidth={1.4} style={{ filter: 'drop-shadow(0 0 3px rgba(0,229,255,0.7))' }}>
           <circle cx={fpvX} cy={fpvY} r={7} />
           <path d={`M${fpvX - 17} ${fpvY} H${fpvX - 7} M${fpvX + 7} ${fpvY} H${fpvX + 17} M${fpvX} ${fpvY - 7} V${fpvY - 13}`} />
