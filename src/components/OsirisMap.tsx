@@ -29,7 +29,8 @@ import type { SatState } from '@/lib/orbit';
 import { orbitUrl, readEphemeris } from '@/lib/satellite-live';
 import CctvPreviews, { type PreviewCamera } from '@/components/CctvPreviews';
 import MapControls from '@/components/MapControls';
-import { publishTraffic, trafficTime } from '@/lib/aircraft-view';
+import { publishTraffic, setViewMode, trafficTime } from '@/lib/aircraft-view';
+import { publishSearchable, type AircraftGroup, type EntityHit } from '@/lib/entity-search';
 import WindBar from '@/components/WindBar';
 import RainBar from '@/components/RainBar';
 import { DOCK } from '@/components/TimeBox';
@@ -75,6 +76,10 @@ const FLIGHT_LAYERS: Record<string, [icon: string, colour: 'flightCivil' | 'flig
   'fl-private': ['plane-green', 'flightPrivate'],
   'fl-jets': ['plane-pink', 'flightGov'],
   'fl-military': ['plane-red', 'flightMilitary'],
+};
+/** The flight layer each search group is drawn on. */
+const SEARCH_GROUP_LAYER: Record<AircraftGroup, string> = {
+  commercial: 'fl-commercial', private: 'fl-private', jets: 'fl-jets', military: 'fl-military',
 };
 
 /** Where a click on an aircraft takes the camera: close enough to see the ground it is crossing. */
@@ -316,7 +321,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   const satSelectedIdRef = useRef<string | null>(null);
   /** The flight to a clicked satellite: when it started and the zoom it is
    *  heading for, so the first live fix can finish it on the satellite. */
-  const satFlightRef = useRef<{ at: number; zoom: number } | null>(null);
+  const satFlightRef = useRef<{ at: number; zoom: number; pitch?: number } | null>(null);
   const [selectedSat, setSelectedSat] = useState<SatelliteDetail | null>(null);
 
   /** Each second's live fix: the marker goes where the satellite is now, not
@@ -329,13 +334,13 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     satFlightRef.current = null;
     const map = mapRef.current;
     if (flight && map && performance.now() - flight.at < SAT_FLIGHT_REDIRECT_MS) {
-      map.easeTo({ center: [s.lng, s.lat], zoom: flight.zoom, duration: 900 });
+      map.easeTo({ center: [s.lng, s.lat], zoom: flight.zoom, ...(flight.pitch === undefined ? {} : { pitch: flight.pitch }), duration: 900 });
     }
   }, []);
 
   const [selectedAircraft, setSelectedAircraft] = useState<AircraftSelection | null>(null);
   /** The flight to a clicked aircraft, so its first live fix can finish it where the aircraft really is. */
-  const acFlightRef = useRef<{ at: number; zoom: number } | null>(null);
+  const acFlightRef = useRef<{ at: number; zoom: number; pitch?: number } | null>(null);
   /** Selects an aircraft: its own live marker takes over from the feed's, which would sit where the feed last put it. */
   const selectAircraft = useCallback((sel: AircraftSelection, icon: string, featureId: unknown) => {
     const map = mapRef.current;
@@ -364,7 +369,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     const flight = acFlightRef.current;
     if (flight && st.live) {
       acFlightRef.current = null;
-      if (performance.now() - flight.at < SAT_FLIGHT_REDIRECT_MS + 1000) map!.easeTo({ center: [st.lng, st.lat], zoom: flight.zoom, duration: 900 });
+      if (performance.now() - flight.at < SAT_FLIGHT_REDIRECT_MS + 1000) map!.easeTo({ center: [st.lng, st.lat], zoom: flight.zoom, ...(flight.pitch === undefined ? {} : { pitch: flight.pitch }), duration: 900 });
     }
     point.setData({ type: 'FeatureCollection', features: [{
       type: 'Feature', properties: { heading: st.trackDeg ?? 0 }, geometry: { type: 'Point', coordinates: [st.lng, st.lat] },
@@ -381,6 +386,89 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     satLayerRef.current?.setSelected(null);
     setSelectedSat(null);
   }, []);
+  /** Opens an aircraft's card and takes the camera to it: a click on its icon, or a pick in a card's search box. */
+  const openAircraft = useCallback((layer: string, p: { icao24?: unknown; callsign?: unknown }, coords: [number, number], pitch?: number) => {
+    const map = mapRef.current;
+    const style = FLIGHT_LAYERS[layer];
+    if (!map || !style || !p?.icao24) return;
+    popupRef.current?.remove();
+    clearSat();
+    selectAircraft({
+      icao24: String(p.icao24).toLowerCase(),
+      callsign: String(p.callsign || '').trim(),
+      color: paletteRef.current[style[1]],
+      feed: { ...p, lat: coords[1], lng: coords[0] } as AircraftSelection['feed'],
+      feedAt: null,
+    }, style[0], p.icao24);
+    const zoom = Math.min(Math.max(map.getZoom(), AIRCRAFT_FLIGHT_MIN_ZOOM), AIRCRAFT_FLIGHT_MAX_ZOOM);
+    acFlightRef.current = { at: performance.now(), zoom, pitch };
+    map.easeTo({ center: coords, zoom, ...(pitch === undefined ? {} : { pitch }), duration: 1200 });
+  }, [selectAircraft, clearSat]);
+
+  /** Selects the satellite at `idx` of the rows on the map, opens its card and takes the camera to it. */
+  const openSatellite = useCallback((idx: number, pitch?: number) => {
+    const map = mapRef.current;
+    const layer = satLayerRef.current;
+    const p = satRowsRef.current[idx];
+    if (!map || !layer || !p) return;
+    clearAircraft();
+
+    // The readout is a panel, not a MapLibre popup: a popup can only anchor
+    // to a ground coordinate, and these markers are drawn at altitude. Any
+    // other layer's popup is still welcome to the screen, but not on top of
+    // this selection.
+    popupRef.current?.remove();
+    satPickedRef.current = idx;
+    satSelectedIdRef.current = p.noradId ?? null;
+    layer.setSelected(idx);
+    setSelectedSat({ ...p, periodMinutes: null });
+
+    // Take the operator to it at once: centred under the satellite, close
+    // enough to see the region it is crossing. The first live fix redirects
+    // this flight to where it is right now.
+    const zoom = Math.min(Math.max(map.getZoom(), SAT_FLIGHT_MIN_ZOOM), SAT_FLIGHT_MAX_ZOOM);
+    satFlightRef.current = { at: performance.now(), zoom, pitch };
+    map.easeTo({ center: [p.lng, p.lat], zoom, ...(pitch === undefined ? {} : { pitch }), duration: 1200 });
+
+    // Its period and where it will be over the next minutes, for the live
+    // readout. Fetched per click rather than bundled with the catalogue:
+    // that payload is already megabytes.
+    if (p.noradId) {
+      const wanted = p.noradId;
+      // A slower reply for a satellite the operator has already moved on
+      // from must not land on the one they are looking at now.
+      fetch(orbitUrl(wanted))
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (!d || satSelectedIdRef.current !== wanted) return;
+          const periodMinutes = typeof d.periodMinutes === 'number' ? d.periodMinutes : null;
+          setSelectedSat(prev => (prev && prev.noradId === wanted ? { ...prev, periodMinutes, live: readEphemeris(d.live) } : prev));
+        })
+        .catch(() => {});
+    }
+  }, [clearAircraft]);
+
+  /** A plane or satellite picked in a card's search box: its card in place of this one, and the camera on it. */
+  const pickEntity = useCallback((hit: EntityHit) => {
+    const map = mapRef.current;
+    if (!map) return;
+    // Out of a 3D or cockpit view first, or its camera would take the map straight back.
+    setViewMode('off');
+    // From a view the camera looks along the horizon: tilt it down enough to see what was picked.
+    const pitch = Math.min(map.getPitch(), 50);
+    if (hit.kind === 'aircraft') {
+      const r = hit.record;
+      openAircraft(SEARCH_GROUP_LAYER[hit.group], r, [r.lng, r.lat], pitch);
+      return;
+    }
+    const want = hit.record;
+    const idx = satRowsRef.current.findIndex(r => (want.noradId ? r.noradId === want.noradId : r.name === want.name));
+    if (idx < 0) return;
+    // Satellites leave the map above SAT_MAX_ZOOM, and that drops a selection: come out to it first.
+    if (map.getZoom() > SAT_MAX_ZOOM) map.jumpTo({ zoom: SAT_MAX_ZOOM });
+    openSatellite(idx, pitch);
+  }, [openAircraft, openSatellite]);
+
   const drawingCoordsRef = useRef<number[][]>([]);
 
   // Create aircraft icon on canvas (for WebGL symbol layer)
@@ -1185,24 +1273,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     const satelliteView = (lng: number, lat: number, zoom = 15) => ({ label: 'Satellite view', href: `https://www.google.com/maps/@${lat},${lng},${zoom}z/data=!3m1!1e3` });
 
     // ── Flights: a click opens the aircraft card and takes the camera to it ──
-    Object.entries(FLIGHT_LAYERS).forEach(([layer, [icon, colour]]) => {
+    Object.keys(FLIGHT_LAYERS).forEach(layer => {
       map.on('click', layer, e => {
         const f = e.features?.[0];
-        const p = f?.properties as any;
-        if (!f || !p?.icao24) return;
-        const coords = (f.geometry as any).coordinates as [number, number];
-        popupRef.current?.remove();
-        clearSat();
-        selectAircraft({
-          icao24: String(p.icao24).toLowerCase(),
-          callsign: String(p.callsign || '').trim(),
-          color: paletteRef.current[colour],
-          feed: { ...p, lat: coords[1], lng: coords[0] },
-          feedAt: null,
-        }, icon, p.icao24);
-        const zoom = Math.min(Math.max(map.getZoom(), AIRCRAFT_FLIGHT_MIN_ZOOM), AIRCRAFT_FLIGHT_MAX_ZOOM);
-        acFlightRef.current = { at: performance.now(), zoom };
-        map.easeTo({ center: coords, zoom, duration: 1200 });
+        if (!f) return;
+        openAircraft(layer, f.properties as any, (f.geometry as any).coordinates as [number, number]);
       });
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
@@ -1360,41 +1435,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // empty click has to clear the ring and the track rather than leave them
       // lit over nothing.
       if (idx == null || !p) { clearSat(); return; }
-      clearAircraft();
-
-      // The readout is a panel, not a MapLibre popup: a popup can only anchor
-      // to a ground coordinate, and these markers are drawn at altitude. Any
-      // other layer's popup is still welcome to the screen, but not on top of
-      // this selection.
-      popupRef.current?.remove();
-      satPickedRef.current = idx;
-      satSelectedIdRef.current = p.noradId ?? null;
-      layer.setSelected(idx);
-      setSelectedSat({ ...p, periodMinutes: null });
-
-      // Take the operator to it at once: centred under the satellite, close
-      // enough to see the region it is crossing. The first live fix redirects
-      // this flight to where it is right now.
-      const zoom = Math.min(Math.max(map.getZoom(), SAT_FLIGHT_MIN_ZOOM), SAT_FLIGHT_MAX_ZOOM);
-      satFlightRef.current = { at: performance.now(), zoom };
-      map.easeTo({ center: [p.lng, p.lat], zoom, duration: 1200 });
-
-      // Its period and where it will be over the next minutes, for the live
-      // readout. Fetched per click rather than bundled with the catalogue:
-      // that payload is already megabytes.
-      if (p.noradId) {
-        const wanted = p.noradId;
-        // A slower reply for a satellite the operator has already moved on
-        // from must not land on the one they are looking at now.
-        fetch(orbitUrl(wanted))
-          .then(r => (r.ok ? r.json() : null))
-          .then(d => {
-            if (!d || satSelectedIdRef.current !== wanted) return;
-            const periodMinutes = typeof d.periodMinutes === 'number' ? d.periodMinutes : null;
-            setSelectedSat(prev => (prev && prev.noradId === wanted ? { ...prev, periodMinutes, live: readEphemeris(d.live) } : prev));
-          })
-          .catch(() => {});
-      }
+      openSatellite(idx);
     });
 
     // The cursor should say a satellite is clickable, like every other layer.
@@ -2313,6 +2354,13 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     setGeo('private-fl', activeLayers.private ? toFeatures(data.private_flights, 2) : []);
     setGeo('jets', activeLayers.jets ? toFeatures(data.private_jets, 2) : []);
     setGeo('military', activeLayers.military ? toFeatures(data.military_flights) : []);
+    // The cards' search box looks through every flight on, not only the ones drawn.
+    publishSearchable({ flights: [
+      { group: 'commercial', list: activeLayers.flights ? data.commercial_flights ?? [] : [] },
+      { group: 'private', list: activeLayers.private ? data.private_flights ?? [] : [] },
+      { group: 'jets', list: activeLayers.jets ? data.private_jets ?? [] : [] },
+      { group: 'military', list: activeLayers.military ? data.military_flights ?? [] : [] },
+    ] });
     // The 3D and cockpit views tag the traffic around the selected aircraft from every flight, not the thinned map.
     publishTraffic([
       { list: activeLayers.flights ? data.commercial_flights ?? [] : [], at: trafficTime(data.commercial_flights, data.providers?.opensky_age_s) },
@@ -2452,6 +2500,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     if (al.satellites) {
       setGeo('satellites', sats.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name, color: satColorFor(s.category, s.color, palette), mission: s.mission, alt: s.alt, noradId: s.noradId, category: s.category } })));
       satRowsRef.current = sats;
+      publishSearchable({ satellites: sats });
       satLayerRef.current?.setPoints(toSatPoints(sats));
       resyncSatSelection(sats);
       return;
@@ -2468,6 +2517,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     if (enabledCategories.length === 0) {
       setGeo('satellites', []);
       satRowsRef.current = [];
+      publishSearchable({ satellites: [] });
       satLayerRef.current?.setPoints([]);
       clearSat();
       return;
@@ -2476,6 +2526,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     const filtered = sats.filter((s: any) => enabledCategories.includes(s.category));
     setGeo('satellites', filtered.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name, color: satColorFor(s.category, s.color, palette), mission: s.mission, alt: s.alt, noradId: s.noradId, category: s.category } })));
     satRowsRef.current = filtered;
+    publishSearchable({ satellites: filtered });
     satLayerRef.current?.setPoints(toSatPoints(filtered));
     resyncSatSelection(filtered);
   }, [mapReady, data.satellites, activeLayers.satellites, (activeLayers as any).sat_comms, (activeLayers as any).sat_military, (activeLayers as any).sat_navigation, (activeLayers as any).sat_earth, (activeLayers as any).sat_science, setGeo, toSatPoints, resyncSatSelection, clearSat]);
@@ -2874,7 +2925,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     // twice, once flat on the ground and once at altitude.
     setVis(['sat-glow','sat-dots'], false);
     // Clearing the 3D layer is what actually turns satellites off.
-    if (!anySat) { satRowsRef.current = []; satLayerRef.current?.setPoints([]); }
+    if (!anySat) { satRowsRef.current = []; publishSearchable({ satellites: [] }); satLayerRef.current?.setPoints([]); }
     setVis(['gdelt-dots'], activeLayers.global_incidents);
     setVis(['gdelt-events-dots'], (activeLayers as any).gdelt_events);
     setVis(['cf-outage-halo','cf-outage-dots','cf-outage-label'], (activeLayers as any).cf_outages);
@@ -3967,7 +4018,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       {/* Keyed by satellite, so a new selection starts with no live figures
           from the last one. */}
       {selectedAircraft && (
-        <AircraftCard key={selectedAircraft.icao24} ac={selectedAircraft} onClose={clearAircraft} onMap={onAircraftMap} />
+        <AircraftCard key={selectedAircraft.icao24} ac={selectedAircraft} onClose={clearAircraft} onMap={onAircraftMap} onPick={pickEntity} />
       )}
       {selectedSat && (
         <SatelliteCard
@@ -3975,6 +4026,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           sat={selectedSat}
           onClose={clearSat}
           onLive={onSatLive}
+          onPick={pickEntity}
         />
       )}
       {mapReady && <MapControls mapRef={mapRef} onInteract={onFollowInterrupt} />}
