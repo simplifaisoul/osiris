@@ -7,6 +7,8 @@ import { orbitUrl, readEphemeris, stateAt, type Ephemeris } from '@/lib/satellit
 import ViewBelow from '@/components/ViewBelow';
 import SatelliteModel from '@/components/SatelliteModel';
 import { colorSafe, compass, Field, PictureToggle, type Picture } from '@/components/CardBits';
+import EntitySearch from '@/components/EntitySearch';
+import type { EntityHit } from '@/lib/entity-search';
 
 /**
  * OSIRIS — selected satellite readout
@@ -110,9 +112,11 @@ function period(minutes: number): string {
   return `${h}h ${String(m).padStart(2, '0')}m`;
 }
 
-export default function SatelliteCard({ sat, onClose, onLive }: {
+export default function SatelliteCard({ sat, onClose, onLive, onPick }: {
   sat: SatelliteDetail;
   onClose: () => void;
+  /** A plane or satellite picked in the card's search box. */
+  onPick?: (hit: EntityHit) => void;
   /** Each second's live state, to move the marker with it. */
   onLive?: (state: SatState) => void;
 }) {
@@ -161,6 +165,8 @@ export default function SatelliteCard({ sat, onClose, onLive }: {
           <X className="h-3 w-3" />
         </button>
       </div>
+
+      {onPick && <EntitySearch accent={accent} onPick={onPick} />}
 
       {picture === 'view' ? (
         <ViewBelow lat={lat} lng={lng} altKm={alt} headingDeg={live?.headingDeg ?? null} accent={accent} corner={pictureToggle} />

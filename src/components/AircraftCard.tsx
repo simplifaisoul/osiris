@@ -8,6 +8,8 @@ import { colorSafe, compass, Field, PictureToggle, type Picture } from '@/compon
 import { deadReckon, fixFromFeed, readLiveFix, type AircraftState, type LiveFix } from '@/lib/aircraft-live';
 import { aircraftModelSpec, buildAircraftModel } from '@/lib/aircraft-models';
 import { getViewMode, publishAircraftView, setViewMode, subscribeViewMode } from '@/lib/aircraft-view';
+import type { EntityHit } from '@/lib/entity-search';
+import EntitySearch from '@/components/EntitySearch';
 
 /**
  * OSIRIS — selected aircraft readout
@@ -112,9 +114,11 @@ function useLiveFix(icao24: string, first: LiveFix): { fix: LiveFix; missing: bo
   return { fix, missing };
 }
 
-export default function AircraftCard({ ac, onClose, onMap }: {
+export default function AircraftCard({ ac, onClose, onMap, onPick }: {
   ac: AircraftSelection;
   onClose: () => void;
+  /** A plane or satellite picked in the card's search box. */
+  onPick?: (hit: EntityHit) => void;
   /** Each second: where the aircraft is, for the map. */
   onMap?: (s: AircraftMapState) => void;
 }) {
@@ -225,6 +229,8 @@ export default function AircraftCard({ ac, onClose, onMap }: {
           <X className="h-3 w-3" />
         </button>
       </div>
+
+      {onPick && <EntitySearch accent={accent} onPick={onPick} className={viewMode !== 'off' ? 'max-md:hidden' : undefined} />}
 
       {viewMode === 'off' && (
       <div className="mt-2">
