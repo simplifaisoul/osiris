@@ -169,7 +169,7 @@ export default function PrivacyPage() {
                 that draw them, as with any website that shows a map.
               </>}
               services={[
-                { name: 'ipapi.co, then freeipapi.com, then ip-api.com', what: 'your connection’s IP address, asked from our server, to place the map' },
+                { name: 'ipapi.co, then freeipapi.com, then IP2Location.io, then ip-api.com', what: 'your connection’s IP address, asked from our server, to place the map' },
                 { name: 'Esri (server.arcgisonline.com)', what: 'satellite imagery, only when you switch to the satellite view' },
                 { name: 'OpenFreeMap (tiles.openfreemap.org)', what: 'map tiles, label lettering and the city dot, asked from your browser, only when OSIRIS’s own map server cannot be reached' },
                 { name: 'Wikipedia and Wikidata (en.wikipedia.org, www.wikidata.org)', what: 'what you type in the place search, asked from your browser, only when our own place search server cannot answer. The place under your cursor or that you right-click is named from a list built into OSIRIS, and nothing is sent for it' },
