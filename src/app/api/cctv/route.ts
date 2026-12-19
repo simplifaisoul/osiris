@@ -116,6 +116,9 @@ import { fetchCroatiaCameras } from './croatia';
 import { fetchMacauCameras } from './macau';
 import { fetchHvoCameras } from './hvo';
 import { fetchIngvCameras } from './ingv';
+import { fetchChungjuCameras } from './chungju';
+import { fetchAnsanCameras } from './ansan';
+import { fetchYogyakartaCameras } from './yogyakarta';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -586,6 +589,11 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
      INGV's live Etna and Aeolian Islands channels. */
   'hvo': fetchHvoCameras,
   'ingv': fetchIngvCameras,
+  /* Live HD traffic cameras of Chungju's and Ansan's traffic information
+     centres (South Korea) and of the city of Yogyakarta (Indonesia). */
+  'chungju': fetchChungjuCameras,
+  'ansan': fetchAnsanCameras,
+  'yogyakarta': fetchYogyakartaCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -633,8 +641,10 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    the date on each of its ~820 pictures. Missouri waits up to 8s on each
    streaming server that does not answer. Madrid reads the date on each of its
    ~360 pictures and Croatia on each of its ~390, and Seattle and Semarang ask
-   for each of their ~390 and ~75 playlists. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia']);
+   for each of their ~390 and ~75 playlists. Chungju and Yogyakarta ask for
+   each of their ~55 and ~150 playlists, and Ansan reads each of its ~90
+   cameras' details before asking for their playlists. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1076,6 +1086,10 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   // Volcano observatories: Hawaiʻi; Etna and the Aeolian Islands
   if (lat > 18.8 && lat < 20.4 && lng > -156.2 && lng < -154.7) regions.push('hvo');
   if (lat > 37.3 && lat < 38.95 && lng > 14.5 && lng < 15.5) regions.push('ingv');
+  // Chungju, Ansan and Yogyakarta
+  if (lat > 36.8 && lat < 37.2 && lng > 127.7 && lng < 128.1) regions.push('chungju');
+  if (lat > 37.15 && lat < 37.4 && lng > 126.5 && lng < 126.98) regions.push('ansan');
+  if (lat > -7.88 && lat < -7.7 && lng > 110.3 && lng < 110.45) regions.push('yogyakarta');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
