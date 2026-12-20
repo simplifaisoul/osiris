@@ -119,6 +119,8 @@ import { fetchIngvCameras } from './ingv';
 import { fetchChungjuCameras } from './chungju';
 import { fetchAnsanCameras } from './ansan';
 import { fetchYogyakartaCameras } from './yogyakarta';
+import { fetchBusanCameras } from './busan';
+import { fetchAsanCameras } from './asan';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -594,6 +596,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'chungju': fetchChungjuCameras,
   'ansan': fetchAnsanCameras,
   'yogyakarta': fetchYogyakartaCameras,
+  /* Live traffic cameras of Busan's and Asan's traffic information centres
+     (South Korea), of mixed quality. */
+  'busan': fetchBusanCameras,
+  'asan': fetchAsanCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -643,8 +649,9 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    ~360 pictures and Croatia on each of its ~390, and Seattle and Semarang ask
    for each of their ~390 and ~75 playlists. Chungju and Yogyakarta ask for
    each of their ~55 and ~150 playlists, and Ansan reads each of its ~90
-   cameras' details before asking for their playlists. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta']);
+   cameras' details before asking for their playlists. Busan and Asan ask for
+   each of their ~355 and ~125 playlists. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1090,6 +1097,9 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 36.8 && lat < 37.2 && lng > 127.7 && lng < 128.1) regions.push('chungju');
   if (lat > 37.15 && lat < 37.4 && lng > 126.5 && lng < 126.98) regions.push('ansan');
   if (lat > -7.88 && lat < -7.7 && lng > 110.3 && lng < 110.45) regions.push('yogyakarta');
+  // Busan and Asan
+  if (lat > 34.95 && lat < 35.45 && lng > 128.75 && lng < 129.35) regions.push('busan');
+  if (lat > 36.55 && lat < 37.05 && lng > 126.75 && lng < 127.25) regions.push('asan');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
