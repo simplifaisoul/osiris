@@ -75,14 +75,15 @@ function inside(b: Bounds, lat: number, lng: number): boolean {
  * So are MLIT's road cameras (./japan-roads), whose rows here carry a
  * `{timestamp}` that only OpenCCTV's own site fills in, and the live cameras of
  * Seoul, Daegu, Semarang, Chungju, Ansan, Yogyakarta, Busan (all of
- * Busan's numbered its-streamN.busan.go.kr servers) and Geoje (the city's own
- * streamlock.net host).
+ * Busan's numbered its-streamN.busan.go.kr servers), Geoje (the city's own
+ * streamlock.net host), Sejong (whose streams OpenCCTV takes from the city
+ * app's sejongn2.kr) and Magelang.
  */
 const COVERED_ELSEWHERE = [
   'eismoinfo.lt', 'cam.river.go.jp', 'www.road-info-prvs.mlit.go.jp',
   'topiscctv1.eseoul.go.kr', 'carcctv.daegu.go.kr', 'livepantau.semarangkota.go.id',
   'its.chungju.go.kr', 'its.ansan.go.kr', 'cctvjss.jogjakota.go.id', 'busan.go.kr',
-  '637bef0325205.streamlock.net',
+  '637bef0325205.streamlock.net', 'smart.sejong.go.kr', 'sejongn2.kr', 'magelangkota.go.id',
 ];
 
 function coveredElsewhere(url: string): boolean {

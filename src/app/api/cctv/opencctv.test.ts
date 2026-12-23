@@ -107,7 +107,7 @@ describe('mapRecord', () => {
     })).toBeNull();
   });
 
-  it('leaves MLIT’s road cameras and the Seoul, Daegu, Semarang, Chungju, Ansan, Yogyakarta, Busan and Geoje streams to their own modules', () => {
+  it('leaves MLIT’s road cameras and the Seoul, Daegu, Semarang, Chungju, Ansan, Yogyakarta, Busan, Geoje, Sejong and Magelang streams to their own modules', () => {
     for (const feed_url of [
       'https://www.road-info-prvs.mlit.go.jp/roadinfo/img/doro_gazo/pc/{timestamp}/8110700105.jpeg',
       'https://topiscctv1.eseoul.go.kr/edge13/ch11.stream/playlist.m3u8',
@@ -118,6 +118,8 @@ describe('mapRecord', () => {
       'https://cctvjss.jogjakota.go.id/atcs/ATCS_apmd.stream/playlist.m3u8',
       'https://its-stream4.busan.go.kr:8443/rtplive/cctv_103.stream/playlist.m3u8',
       'https://637bef0325205.streamlock.net/live/cctv30.stream/playlist.m3u8',
+      'https://sejongn2.kr/weblive/live/20221118000000002006/index.m3u8',
+      'https://dev.cctv.magelangkota.go.id/memfs/7df59214-0e5b-40df-b467-75a7857b0159.m3u8',
     ]) expect(mapRecord({ ...sampleRow, feed_type: feed_url.endsWith('.m3u8') ? 'hls' : 'image', feed_url })).toBeNull();
   });
 
