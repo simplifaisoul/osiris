@@ -124,6 +124,8 @@ import { fetchAsanCameras } from './asan';
 import { fetchGeojeCameras } from './geoje';
 import { fetchJecheonCameras, fetchYeosuCameras } from './itcous';
 import { fetchChileCameras } from './chile';
+import { fetchSejongCameras } from './sejong';
+import { fetchMagelangCameras } from './magelang';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -610,6 +612,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'yeosu': fetchYeosuCameras,
   'jecheon': fetchJecheonCameras,
   'chile': fetchChileCameras,
+  /* Live traffic cameras of Sejong's smart city platform (South Korea), most
+     of them HD, and of the city of Magelang (Indonesia). */
+  'sejong': fetchSejongCameras,
+  'magelang': fetchMagelangCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -661,8 +667,10 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    each of their ~55 and ~150 playlists, and Ansan reads each of its ~90
    cameras' details before asking for their playlists. Busan and Asan ask for
    each of their ~355 and ~125 playlists, and Geoje and Yeosu for each of
-   their ~65 and ~115. Chile reads each of its ~100 cameras' pages. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile']);
+   their ~65 and ~115. Chile reads each of its ~100 cameras' pages, and Sejong
+   each of its ~48 cameras' player pages before asking for their playlists;
+   Magelang asks for each of its ~50. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile', 'sejong', 'magelang']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1117,6 +1125,9 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 36.9 && lat < 37.3 && lng > 127.9 && lng < 128.5) regions.push('jecheon');
   // Chile, with Easter Island and its Antarctic station
   if (lat < -17 && lng > -110 && lng < -53) regions.push('chile');
+  // Sejong and Magelang
+  if (lat > 36.4 && lat < 36.75 && lng > 127.15 && lng < 127.45) regions.push('sejong');
+  if (lat > -7.56 && lat < -7.39 && lng > 110.17 && lng < 110.27) regions.push('magelang');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
