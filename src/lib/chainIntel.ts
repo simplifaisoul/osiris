@@ -2,12 +2,13 @@ import { matchExact, type SanctionEntry } from '@/lib/sanctions';
 
 /**
  * ═══════════════════════════════════════════════════════════════
- *  OSIRIS — On-chain wallet intelligence (BTC / ETH / SOL)
+ *  OSIRIS — On-chain wallet intelligence (BTC / ETH / SOL / XNO)
  *
  *  Every source here is keyless and was verified against live data:
  *    BTC  mempool.space REST
  *    ETH  Blockscout v2 REST (also yields ENS + a spot exchange rate)
  *    SOL  public Solana JSON-RPC
+ *    XNO  public Nano node RPC (SomeNano)
  *    USD  CoinGecko simple/price
  *
  *  Optional keys (ETHERSCAN_API_KEY / HELIUS_API_KEY) unlock deeper data
@@ -16,18 +17,21 @@ import { matchExact, type SanctionEntry } from '@/lib/sanctions';
  * ═══════════════════════════════════════════════════════════════
  */
 
-export type Chain = 'bitcoin' | 'ethereum' | 'solana';
+export type Chain = 'bitcoin' | 'ethereum' | 'solana' | 'nano';
 
 const CHAIN_META: Record<Chain, { label: string; symbol: string; decimals: number; coingecko: string }> = {
   bitcoin: { label: 'Bitcoin', symbol: 'BTC', decimals: 8, coingecko: 'bitcoin' },
   ethereum: { label: 'Ethereum', symbol: 'ETH', decimals: 18, coingecko: 'ethereum' },
   solana: { label: 'Solana', symbol: 'SOL', decimals: 9, coingecko: 'solana' },
+  nano: { label: 'Nano', symbol: 'XNO', decimals: 30, coingecko: 'nano' },
 };
 
 const RE_ETH = /^0x[a-fA-F0-9]{40}$/;
 const RE_BTC_BECH32 = /^bc1[a-z0-9]{25,62}$/;
 const RE_BTC_LEGACY = /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/;
 const RE_BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+// nano_ (or the legacy xrb_ prefix) + 60 characters of Nano's base32 alphabet.
+const RE_NANO = /^(?:nano|xrb)_[13][13-9a-km-uw-z]{59}$/;
 
 export interface ChainDetection {
   chain: Chain | null;
@@ -45,6 +49,7 @@ export interface ChainDetection {
 export function detectChain(addressRaw: string): ChainDetection {
   const address = addressRaw.trim();
   if (RE_ETH.test(address)) return { chain: 'ethereum', ambiguous: false };
+  if (RE_NANO.test(address)) return { chain: 'nano', ambiguous: false };
   if (RE_BTC_BECH32.test(address)) return { chain: 'bitcoin', ambiguous: false };
   if (RE_BTC_LEGACY.test(address)) {
     return { chain: 'bitcoin', ambiguous: RE_BASE58.test(address) };
@@ -402,6 +407,127 @@ async function collectSolana(address: string): Promise<RawWallet> {
   };
 }
 
+/**
+ * Nano node RPC: `{ action, ... }` POST bodies rather than JSON-RPC 2.0. The
+ * node answers HTTP 200 with an `error` field for a bad or unopened account.
+ */
+const NANO_RPC = 'https://node.somenano.com/proxy';
+
+interface NanoBlock {
+  type?: string;
+  account?: string;
+  amount?: string;
+  local_timestamp?: string;
+  hash: string;
+}
+
+/** The fields this module reads from `account_info` / `account_history`. */
+interface NanoReply {
+  error?: string;
+  balance?: string;
+  block_count?: string;
+  receivable?: string;
+  pending?: string;
+  /** An empty string, not an empty array, when the account has no blocks. */
+  history?: NanoBlock[] | '';
+  previous?: string;
+}
+
+async function nanoRpc(action: string, params: Record<string, string>, timeoutMs = 15000): Promise<NanoReply> {
+  return getJson(NANO_RPC, timeoutMs, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ...params }),
+  });
+}
+
+/** Raw per micro-XNO (1 XNO = 10^30 raw). Built from a string because the
+ *  project targets ES2017, where BigInt literals are not allowed. */
+const RAW_PER_MICRO_XNO = BigInt('1' + '0'.repeat(24));
+
+/** Raw to XNO. Raw amounts exceed 2^53, so divide as BigInt first and keep
+ *  six decimals — sub-micro-XNO dust is below display. */
+export function nanoRawToXno(raw: unknown): number {
+  try {
+    return Number(BigInt(String(raw ?? '0')) / RAW_PER_MICRO_XNO) / 1e6;
+  } catch {
+    return 0;
+  }
+}
+
+async function collectNano(address: string): Promise<RawWallet> {
+  const info = await nanoRpc('account_info', { account: address, receivable: 'true' });
+  if (info?.error) {
+    // A valid address nobody has sent to yet has no account chain.
+    if (info.error === 'Account not found') {
+      return {
+        balance: 0,
+        tx_count: 0,
+        history_complete: true,
+        flow: { total_in: 0, total_out: 0, net: 0 },
+        transactions: [],
+        labels: ['Unopened account'],
+        tokens: [],
+        sources: ['Nano node RPC'],
+        partial: [],
+      };
+    }
+    throw new Error(`account_info: ${info.error}`);
+  }
+
+  const balance = nanoRawToXno(info.balance);
+  const labels: string[] = [];
+  const receivable = nanoRawToXno(info.receivable ?? info.pending);
+  if (receivable > 0) labels.push(`Receivable: ${receivable} XNO not yet pocketed`);
+
+  const partial: string[] = [];
+  let transactions: TxSummary[] = [];
+  let historyComplete = false;
+  try {
+    const h = await nanoRpc('account_history', { account: address, count: String(TX_PAGE) }, 20000);
+    if (h?.error) throw new Error(h.error);
+    transactions = (Array.isArray(h?.history) ? h.history : []).map((b): TxSummary => {
+      // Every Nano block belongs to one account; a send names the receiver
+      // and a receive names the sender, so the counterparty is exact.
+      const ts = Number(b.local_timestamp) || 0;
+      return {
+        hash: b.hash,
+        // Blocks older than the node's own records carry local_timestamp 0.
+        time: ts > 0 ? new Date(ts * 1000).toISOString() : null,
+        direction: b.type === 'send' ? 'out' : b.type === 'receive' ? 'in' : 'unknown',
+        value: nanoRawToXno(b.amount),
+        counterparty: b.account || null,
+        fee: 0, // Nano transactions carry no fee
+      };
+    });
+    // The node returns `previous` while older blocks remain beyond the page.
+    historyComplete = !h?.previous;
+  } catch (e) {
+    partial.push(`account history unavailable (${e instanceof Error ? e.message : 'error'})`);
+  }
+
+  let flow: RawWallet['flow'] = null;
+  if (historyComplete) {
+    const totalIn = transactions.filter(t => t.direction === 'in').reduce((s, t) => s + t.value, 0);
+    const totalOut = transactions.filter(t => t.direction === 'out').reduce((s, t) => s + t.value, 0);
+    flow = { total_in: totalIn, total_out: totalOut, net: totalIn - totalOut };
+  }
+
+  return {
+    balance,
+    // block_count is the account chain's lifetime length (sends, receives and
+    // representative changes), the closest Nano has to a transaction count.
+    tx_count: Number(info.block_count) || transactions.length,
+    history_complete: historyComplete,
+    flow,
+    transactions,
+    labels,
+    tokens: [],
+    sources: ['Nano node RPC'],
+    partial,
+  };
+}
+
 /* ── analysis ────────────────────────────────────────────────── */
 
 function aggregateCounterparties(txs: TxSummary[]): Counterparty[] {
@@ -552,7 +678,7 @@ export async function analyseAddress(addressRaw: string, chainOverride?: Chain):
   const address = addressRaw.trim();
   const detection = detectChain(address);
   const chain = chainOverride ?? detection.chain;
-  if (!chain) throw new Error('Unrecognised address format for BTC, ETH or SOL');
+  if (!chain) throw new Error('Unrecognised address format for BTC, ETH, SOL or XNO');
 
   const meta = CHAIN_META[chain];
 
@@ -561,7 +687,9 @@ export async function analyseAddress(addressRaw: string, chainOverride?: Chain):
       ? collectBitcoin(address)
       : chain === 'ethereum'
         ? collectEthereum(address)
-        : collectSolana(address),
+        : chain === 'nano'
+          ? collectNano(address)
+          : collectSolana(address),
     fetchPrice(chain),
     // OFAC lists sanctioned wallets as entity names, so an exact-name lookup
     // is the correct screen; normalisation lower-cases both sides.
