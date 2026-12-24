@@ -126,6 +126,10 @@ import { fetchJecheonCameras, fetchYeosuCameras } from './itcous';
 import { fetchChileCameras } from './chile';
 import { fetchSejongCameras } from './sejong';
 import { fetchMagelangCameras } from './magelang';
+import { fetchMeteoSwissCameras } from './meteoswiss';
+import { fetchGlerlCameras } from './glerl';
+import { fetchNpsCameras } from './nps';
+import { fetchEsoCameras } from './eso';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -616,6 +620,13 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
      of them HD, and of the city of Magelang (Indonesia). */
   'sejong': fetchSejongCameras,
   'magelang': fetchMagelangCameras,
+  /* Weather and observatory webcams: MeteoSwiss's 360° panoramas, NOAA's
+     Great Lakes webcams, the National Park Service's air quality webcams
+     (most of them 4K) and ESO's webcam at Paranal. */
+  'meteoswiss': fetchMeteoSwissCameras,
+  'glerl': fetchGlerlCameras,
+  'nps': fetchNpsCameras,
+  'eso': fetchEsoCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -1128,6 +1139,12 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   // Sejong and Magelang
   if (lat > 36.4 && lat < 36.75 && lng > 127.15 && lng < 127.45) regions.push('sejong');
   if (lat > -7.56 && lat < -7.39 && lng > 110.17 && lng < 110.27) regions.push('magelang');
+  // MeteoSwiss (Switzerland), NOAA's Great Lakes webcams, the NPS webcams
+  // (the United States with Hawaiʻi) and ESO's Paranal webcam
+  if (lat > 45.75 && lat < 47.9 && lng > 5.9 && lng < 10.6) regions.push('meteoswiss');
+  if (lat > 41.3 && lat < 49.1 && lng > -92.3 && lng < -82.3) regions.push('glerl');
+  if (lat > 18.8 && lat < 49.5 && lng > -160.5 && lng < -66.5) regions.push('nps');
+  if (lat > -25.2 && lat < -24.1 && lng > -70.9 && lng < -69.9) regions.push('eso');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
