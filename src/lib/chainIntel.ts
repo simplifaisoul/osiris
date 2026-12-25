@@ -460,16 +460,28 @@ async function collectNano(address: string): Promise<RawWallet> {
   if (info?.error) {
     // A valid address nobody has sent to yet has no account chain.
     if (info.error === 'Account not found') {
+      // Sends to it may still be waiting: account_balance answers for an
+      // unopened account too, with its receivable total.
+      const unopenedLabels = ['Unopened account'];
+      const unopenedPartial: string[] = [];
+      try {
+        const pendingReply = await nanoRpc('account_balance', { account: address });
+        if (pendingReply?.error) throw new Error(pendingReply.error);
+        const waiting = nanoRawToXno(pendingReply?.receivable ?? pendingReply?.pending);
+        if (waiting > 0) unopenedLabels.push(`Receivable: ${waiting} XNO not yet pocketed`);
+      } catch (e) {
+        unopenedPartial.push(`receivable total unavailable (${e instanceof Error ? e.message : 'error'})`);
+      }
       return {
         balance: 0,
         tx_count: 0,
         history_complete: true,
         flow: { total_in: 0, total_out: 0, net: 0 },
         transactions: [],
-        labels: ['Unopened account'],
+        labels: unopenedLabels,
         tokens: [],
         sources: ['Nano node RPC'],
-        partial: [],
+        partial: unopenedPartial,
       };
     }
     throw new Error(`account_info: ${info.error}`);

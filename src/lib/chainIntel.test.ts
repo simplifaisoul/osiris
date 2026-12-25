@@ -96,12 +96,23 @@ describe('analyseAddress for Nano', () => {
   });
 
   it('treats a valid but unopened account as empty, not as an error', async () => {
-    const calls = stubFetch({ account_info: { error: 'Account not found' } });
+    const calls = stubFetch({ account_info: { error: 'Account not found' }, account_balance: { balance: '0', receivable: '0' } });
     const r = await analyseAddress(BURN);
-    expect(calls).toEqual(['account_info']);
+    expect(calls).toEqual(['account_info', 'account_balance']);
     expect(r.balance.native).toBe(0);
     expect(r.activity.tx_count).toBe(0);
-    expect(r.labels).toContain('Unopened account');
+    expect(r.labels).toEqual(['Unopened account']);
+  });
+
+  it('reports XNO waiting to be received by an unopened account', async () => {
+    stubFetch({
+      account_info: { error: 'Account not found' },
+      // above 2^53 raw: 1.234567890123456789012345678901 XNO
+      account_balance: { balance: '0', receivable: '1234567890123456789012345678901' },
+    });
+    const r = await analyseAddress(BURN);
+    expect(r.balance.native).toBe(0);
+    expect(r.labels).toEqual(['Unopened account', 'Receivable: 1.234567 XNO not yet pocketed']);
   });
 
   it('surfaces any other node error', async () => {
