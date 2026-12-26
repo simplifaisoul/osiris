@@ -132,6 +132,10 @@ import { fetchNpsCameras } from './nps';
 import { fetchEsoCameras } from './eso';
 import { fetchNpsParkCameras } from './nps-parks';
 import { fetchJapanParkCameras } from './japan-parks';
+import { fetchShizuokaCameras } from './shizuoka';
+import { fetchMackinacCameras } from './mackinac';
+import { fetchWellingtonCameras } from './wellington';
+import { fetchToprCameras } from './topr';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -631,6 +635,10 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'eso': fetchEsoCameras,
   'nps-parks': fetchNpsParkCameras,
   'japan-parks': fetchJapanParkCameras,
+  'shizuoka': fetchShizuokaCameras,
+  'mackinac': fetchMackinacCameras,
+  'wellington': fetchWellingtonCameras,
+  'topr': fetchToprCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -1151,6 +1159,12 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 18.8 && lat < 49.5 && lng > -160.5 && lng < -66.5) regions.push('nps');
   if (lat > -25.2 && lat < -24.1 && lng > -70.9 && lng < -69.9) regions.push('eso');
   if (lat > 27.0 && lat < 58.9 && lng > -136.4 && lng < -70.4) regions.push('nps-parks');
+  // Shizuoka's Mount Fuji, coast and mountain streams, the Mackinac Bridge, Wellington's
+  // harbour entrance and the Polish Tatras
+  if (lat > 34.2 && lat < 35.9 && lng > 137.7 && lng < 139.6) regions.push('shizuoka');
+  if (lat > 45.2 && lat < 46.4 && lng > -85.3 && lng < -84.1) regions.push('mackinac');
+  if (lat > -41.9 && lat < -40.8 && lng > 174.2 && lng < 175.4) regions.push('wellington');
+  if (lat > 48.7 && lat < 49.8 && lng > 19.3 && lng < 20.6) regions.push('topr');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
