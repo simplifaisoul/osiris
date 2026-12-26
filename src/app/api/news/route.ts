@@ -85,6 +85,8 @@ const WIRE_TTL_MS = 5 * 60_000;
 /** A live feed shows live posts: anything older is left out, however quiet the channel. */
 export const MAX_POST_AGE_MS = 72 * 3_600_000;
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+/** Wires get a plain reader name: The Guardian (403) and Africanews (406) refuse the browser string above. */
+const FEED_READER_UA = 'osiris-feed-reader/0.1';
 
 const RISK_KEYWORDS = ['war','missile','strike','attack','crisis','tension','military','conflict','defense','clash','nuclear','invasion','bomb','drone','weapon','sanctions','ceasefire','escalation', 'killed', 'destroyed', 'operation', 'casualty', 'frontline', 'threat'];
 
@@ -215,7 +217,7 @@ const wireFeeds = WIRE_FEEDS.map(feed => ({
   load: cachedSource<TelegramPost>(`wire:${feed.handle}`, async () => {
     const res = await fetch(feed.url, {
       signal: AbortSignal.timeout(8000),
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/rss+xml, application/xml;q=0.9, */*;q=0.8' },
+      headers: { 'User-Agent': FEED_READER_UA, Accept: 'application/rss+xml, application/xml;q=0.9, */*;q=0.8' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const items = parseRSSItems(await res.text(), feed.name).slice(0, ITEMS_PER_WIRE);
