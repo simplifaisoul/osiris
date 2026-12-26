@@ -1,0 +1,15 @@
+# Optional override for deployments with an existing Umami stack attached to
+# the external umami_default network. Enable it together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.analytics.yml up -d
+#
+# The network must already exist; Compose does not create external networks.
+services:
+  osiris:
+    networks:
+      - default
+      - umami_default
+
+networks:
+  umami_default:
+    external: true
