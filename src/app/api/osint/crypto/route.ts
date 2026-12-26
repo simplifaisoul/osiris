@@ -5,7 +5,7 @@ import { analyseAddress, capabilities, detectChain, type Chain } from '@/lib/cha
 /**
  * OSIRIS — On-chain wallet intelligence.
  *
- * Takes a BTC, ETH or SOL address and returns balance, activity profile,
+ * Takes a BTC, ETH, SOL or XNO (Nano) address and returns balance, activity profile,
  * counterparty breakdown, OFAC screening and a transparent risk score.
  * All baseline sources are keyless; ETHERSCAN_API_KEY / HELIUS_API_KEY
  * deepen the result and are reported via `?probe=1`.
@@ -13,7 +13,7 @@ import { analyseAddress, capabilities, detectChain, type Chain } from '@/lib/cha
 
 export const maxDuration = 60;
 
-const CHAINS: Chain[] = ['bitcoin', 'ethereum', 'solana'];
+const CHAINS: Chain[] = ['bitcoin', 'ethereum', 'solana', 'nano'];
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -41,7 +41,7 @@ export async function GET(req: Request) {
 
   if (!chainParam && !detectChain(address).chain) {
     return NextResponse.json(
-      { error: 'Unrecognised address format. Expected a Bitcoin, Ethereum or Solana address.' },
+      { error: 'Unrecognised address format. Expected a Bitcoin, Ethereum, Solana or Nano address.' },
       { status: 400 }
     );
   }

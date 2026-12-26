@@ -193,7 +193,7 @@ export default function PrivacyPage() {
                 { name: 'CIRCL and MITRE', what: 'a CVE number, for vulnerability details' },
                 { name: 'GitHub, and a dozen public profile sites', what: 'a username, to see where it is in use' },
                 { name: 'maclookup.app', what: 'a hardware (MAC) address, for its maker' },
-                { name: 'mempool.space, Blockscout, the public Solana network, CoinGecko', what: 'a wallet address, and prices to value it' },
+                { name: 'mempool.space, Blockscout, the public Solana network, the SomeNano public Nano node, CoinGecko', what: 'a wallet address, and prices to value it' },
               ]} />
 
             <Flow icon={<Camera className="h-4 w-4" />} title="Watching cameras and live alerts"
