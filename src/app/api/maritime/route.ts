@@ -57,6 +57,9 @@ const PORTS = [
   { name: 'Yokosuka', country: 'JP', lat: 35.28, lng: 139.67, type: 'naval', fleet: 'US 7th Fleet' },
   { name: 'Severomorsk', country: 'RU', lat: 69.07, lng: 33.42, type: 'naval', fleet: 'Russian Northern Fleet' },
   { name: 'Tartus', country: 'SY', lat: 34.89, lng: 35.89, type: 'naval', fleet: 'Russian Mediterranean' },
+  // ── Strait of Messina shore ──
+  { name: 'Messina', country: 'IT', lat: 38.19, lng: 15.55, type: 'container', volume: 'Ferry strait' },
+  { name: 'Gioia Tauro', country: 'IT', lat: 38.45, lng: 15.90, type: 'container', volume: 'Transhipment' },
   { name: 'Zhanjiang', country: 'CN', lat: 21.20, lng: 110.39, type: 'naval', fleet: 'PLA Navy South Sea Fleet' },
   { name: 'Qingdao Naval', country: 'CN', lat: 36.09, lng: 120.43, type: 'naval', fleet: 'PLA Navy North Sea Fleet' },
   { name: 'Portsmouth', country: 'GB', lat: 50.80, lng: -1.11, type: 'naval', fleet: 'Royal Navy' },
@@ -77,6 +80,36 @@ const CHOKEPOINTS = [
   { name: 'Cape of Good Hope', lat: -34.36, lng: 18.47, traffic: 'Alt route Suez', risk: 'LOW' },
   { name: 'Taiwan Strait', lat: 24.00, lng: 119.00, traffic: '88% large ships', risk: 'ELEVATED' },
   { name: 'Lombok Strait', lat: -8.47, lng: 115.72, traffic: 'Alt Malacca', risk: 'LOW' },
+  { name: 'Strait of Messina', lat: 38.24, lng: 15.56, traffic: 'Ferry and short-sea traffic', risk: 'MODERATE' },
+];
+
+/**
+ * Areas the AIS subscription asks aisstream.io for. Exported for tests.
+ * Each box is [[south, west], [north, east]] in degrees.
+ */
+export const AIS_BOUNDING_BOXES: [number, number][][] = [
+  // Tokyo Bay
+  [[34.8, 139.5], [35.7, 140.2]],
+  // Hormuz
+  [[25.0, 54.0], [27.5, 57.5]],
+  // Suez Canal
+  [[27.0, 32.0], [32.0, 33.5]],
+  // Bab el-Mandeb
+  [[12.0, 42.5], [14.0, 44.0]],
+  // Panama Canal
+  [[8.0, -80.5], [10.0, -79.0]],
+  // Malacca / Singapore
+  [[1.0, 103.0], [3.0, 104.5]],
+  // Taiwan Strait
+  [[22.0, 118.0], [26.0, 121.0]],
+  // Rotterdam / English Channel
+  [[50.0, 0.0], [53.0, 5.0]],
+  // US West Coast (LA/LB)
+  [[33.0, -119.0], [34.5, -117.0]],
+  // Strait of Messina and the Calabrian shore
+  [[37.9, 15.2], [38.4, 15.8]],
+  // Global fallback (often heavily sampled by aisstream)
+  [[-90, -180], [90, 180]]
 ];
 
 // --- Global AIS Stream Client (In-Memory Cache) ---
@@ -86,17 +119,21 @@ const CHOKEPOINTS = [
 const globalForAis = globalThis as unknown as {
   shipsCache: Map<number, any>;
   isAisConnecting: boolean;
+  aisConnected: boolean;
+  aisLastMessageAt: number | null;
 };
 
 if (!globalForAis.shipsCache) {
   globalForAis.shipsCache = new Map();
   globalForAis.isAisConnecting = false;
+  globalForAis.aisConnected = false;
+  globalForAis.aisLastMessageAt = null;
 }
 
 const shipsCache = globalForAis.shipsCache;
 
 function connectAisStream() {
-  if (globalForAis.isAisConnecting) return;
+  if (globalForAis.isAisConnecting || globalForAis.aisConnected) return;
   const apiKey = process.env.AIS_API_KEY;
   if (!apiKey) return;
 
@@ -112,31 +149,11 @@ function connectAisStream() {
 
   ws.on("open", () => {
     globalForAis.isAisConnecting = false;
+    globalForAis.aisConnected = true;
     const subscriptionMessage = {
       APIKey: apiKey,
       // Target specific high-value SCM areas to ensure data delivery on free tier
-      BoundingBoxes: [
-        // Tokyo Bay
-        [[34.8, 139.5], [35.7, 140.2]],
-        // Hormuz
-        [[25.0, 54.0], [27.5, 57.5]],
-        // Suez Canal
-        [[27.0, 32.0], [32.0, 33.5]],
-        // Bab el-Mandeb
-        [[12.0, 42.5], [14.0, 44.0]],
-        // Panama Canal
-        [[8.0, -80.5], [10.0, -79.0]],
-        // Malacca / Singapore
-        [[1.0, 103.0], [3.0, 104.5]],
-        // Taiwan Strait
-        [[22.0, 118.0], [26.0, 121.0]],
-        // Rotterdam / English Channel
-        [[50.0, 0.0], [53.0, 5.0]],
-        // US West Coast (LA/LB)
-        [[33.0, -119.0], [34.5, -117.0]],
-        // Global fallback (often heavily sampled by aisstream)
-        [[-90, -180], [90, 180]]
-      ],
+      BoundingBoxes: AIS_BOUNDING_BOXES,
       FilterMessageTypes: ["PositionReport", "ShipStaticData"]
     };
     ws.send(JSON.stringify(subscriptionMessage));
@@ -152,6 +169,7 @@ function connectAisStream() {
   };
 
   ws.on("message", (data) => {
+    globalForAis.aisLastMessageAt = Date.now();
     try {
       const parsed = JSON.parse(data.toString());
       const mmsi = parsed.MetaData?.MMSI;
@@ -181,8 +199,10 @@ function connectAisStream() {
         existing.type = getOsirisShipType(staticData.Type);
       }
 
-      // Only store if we have coordinates
-      if (existing.lat && existing.lng) {
+      // Only store if we have coordinates. A ship on the equator or the
+      // prime meridian has a real 0 coordinate, which a truthiness check
+      // used to drop from the cache entirely.
+      if (Number.isFinite(existing.lat) && Number.isFinite(existing.lng)) {
         shipsCache.set(mmsi, existing);
       }
 
@@ -198,6 +218,7 @@ function connectAisStream() {
 
   ws.on("close", () => {
     globalForAis.isAisConnecting = false;
+    globalForAis.aisConnected = false;
     setTimeout(connectAisStream, 5000); // Reconnect
   });
 
@@ -218,8 +239,8 @@ async function fetchVesselApiFallback() {
 /* ── Response snapshot cache ──────────────────────────────────────────────
    The AIS websocket writes into shipsCache continuously, so a GET is pure
    aggregation over whatever that map happens to hold. Rebuilding it per
-   request is what pins the CPU once the maritime layer gets popular: 58 ports
-   and 10 chokepoints scanned against up to 20,000 ships is ~1.4M distance
+   request is what pins the CPU once the maritime layer gets popular: every
+   port and chokepoint scanned against up to 20,000 ships is ~1.4M distance
    calculations, and the reply then serialises every one of those ships — a
    multi-megabyte JSON.stringify. At ~30 req/s that whole job runs thirty
    times a second to produce a byte-identical answer.
@@ -311,10 +332,38 @@ function buildSnapshot(now: number): string {
     };
   });
 
+  /* Whether any vessel positions can arrive at all. Without AIS_API_KEY the
+     stream is never opened and `ships` stays empty forever, which used to be
+     indistinguishable from a quiet sea: the ports and chokepoints (a static
+     register) still drew, so the layer read as working while no vessel could
+     ever appear. The client uses this to say which case it is in. */
+  const aisConfigured = Boolean(process.env.AIS_API_KEY);
+  const aisState = !aisConfigured
+    ? 'not_configured'
+    : ships.length
+      ? 'live'
+      : globalForAis.aisConnected
+        ? 'quiet'
+        : 'connecting';
+  const aisNote = aisState === 'not_configured'
+    ? 'AIS_API_KEY is not set on this deployment, so no vessel positions arrive. Ports and chokepoints are a static register.'
+    : aisState === 'connecting'
+      ? 'AIS feed is connecting; no vessel positions received yet.'
+      : aisState === 'quiet'
+        ? 'AIS feed is connected but no vessel positions are cached right now.'
+        : null;
+
   return JSON.stringify({
     ports: dynamicPorts,
     chokepoints: dynamicChokepoints,
     ships: ships,
+    ais: {
+      configured: aisConfigured,
+      connected: globalForAis.aisConnected,
+      state: aisState,
+      last_message_at: globalForAis.aisLastMessageAt ? new Date(globalForAis.aisLastMessageAt).toISOString() : null,
+      note: aisNote,
+    },
     total_ports: dynamicPorts.length,
     total_chokepoints: dynamicChokepoints.length,
     total_ships: ships.length,

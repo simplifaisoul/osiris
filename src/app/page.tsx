@@ -392,7 +392,25 @@ export default function Dashboard() {
   const [arcgisLayers, setArcgisLayers] = useState<Array<{ id: string; title: string; url: string; geojson: any; color: string; visible: boolean; opacity: number }>>([]);
   /* What Live Transit can see right now, for its row in the layer panel. */
   const [transitStatus, setTransitStatus] = useState<TransitStatus | null>(null);
-  const layerLiveStatus = useMemo(() => (transitStatus ? { transit: transitStatus.text } : undefined), [transitStatus]);
+  const layerLiveStatus = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (transitStatus) out.transit = transitStatus.text;
+    /* The maritime row used to show a ship count with no word on why it was
+       zero. Say which case the feed is in, so an empty sea on a deployment
+       without an AIS key does not read as a broken layer. */
+    const ais = data?.maritime_ais;
+    if (ais) {
+      const ships = data?.maritime_ships?.length ?? 0;
+      out.maritime = ais.state === 'not_configured'
+        ? 'Ports only: live AIS is not configured on this deployment'
+        : ais.state === 'connecting'
+          ? 'AIS connecting, no vessels yet'
+          : ais.state === 'quiet'
+            ? 'AIS connected, no vessels cached yet'
+            : `AIS live: ${ships} vessels`;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }, [transitStatus, data]);
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number; bounds?: { west: number; south: number; east: number; north: number } } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'layers'|'markets'|'intel'|'search'|'recon'|'remote'|'oi'|null>(null);
@@ -1176,7 +1194,7 @@ export default function Dashboard() {
     }
     // Maritime
     if (activeLayers.maritime && !layerFetchedRef.current.has('maritime')) {
-      fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships }));
+      fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships, maritime_ais: d.ais }));
       layerFetchedRef.current.add('maritime');
     }
     // Balloons
@@ -1293,10 +1311,15 @@ export default function Dashboard() {
          because the count is read from a ref that no re-render announces. */
       let vesselTimer: ReturnType<typeof setTimeout>;
       let stopped = false;
-      const vesselGapMs = () => ((dataRef.current.maritime_ships?.length ?? 0) > 0 ? 10_000 : 300_000);
+      /* No vessels yet is not one case: a deployment with no AIS key will
+         never produce any, so polling it every 30s buys nothing but requests.
+         A configured feed that is still connecting (or momentarily quiet)
+         usually fills within a minute of the socket opening, so that case
+         retries soon instead of leaving an empty sea for five minutes. */
+      const vesselGapMs = () => ((dataRef.current.maritime_ships?.length ?? 0) > 0 ? 10_000 : dataRef.current.maritime_ais?.configured ? 30_000 : 300_000);
       const pollMaritime = () => {
         if (stopped) return;
-        fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships }));
+        fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships, maritime_ais: d.ais }));
         vesselTimer = setTimeout(pollMaritime, vesselGapMs());
       };
       vesselTimer = setTimeout(pollMaritime, vesselGapMs());

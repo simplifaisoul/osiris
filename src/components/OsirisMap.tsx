@@ -2151,6 +2151,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const hasThroughput = rawThroughput !== '' && rawThroughput !== 'undefined' && rawThroughput !== 'null';
       const throughput = hasThroughput ? splitFigure(rawThroughput) : null;
       const ais = yes(p.ais);
+      const aisOffHere = String(p.ais_state ?? '') === 'not_configured';
       const nearby = num(p.ships_nearby);
       const waiting = num(p.ships_waiting);
       const live = ais && Number.isFinite(nearby);
@@ -2171,7 +2172,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Fleet', value: p.fleet ? String(p.fleet) : '', wide: true },
           { label: 'Waiting', value: live && Number.isFinite(waiting) ? `${waiting} of ${nearby} ships` : '' },
         ],
-        source: live ? 'Port register · live AIS' : 'Port register',
+        source: live ? 'Port register · live AIS' : aisOffHere ? 'Port register · no live AIS on this deployment' : 'Port register',
         coords,
         actions: [satelliteView(coords[0], coords[1], 13)],
       }));
@@ -2187,6 +2188,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       const shareText = String(p.share ?? String(p.traffic ?? '').split('|')[0]).trim();
       const share = splitFigure(shareText);
       const ais = yes(p.ais);
+      const aisOffHere = String(p.ais_state ?? '') === 'not_configured';
       const nearby = num(p.ships_nearby);
       popup(coords, popupCard({
         accent: '#FF9500',
@@ -2198,7 +2200,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           { label: 'Risk', value: titleCase(p.risk || 'unknown'), tone: riskTone },
         ],
         facts: [{ label: 'Role', value: share ? '' : shareText, wide: true }],
-        source: ais ? 'OSIRIS · live AIS' : 'OSIRIS',
+        source: ais ? 'OSIRIS · live AIS' : aisOffHere ? 'OSIRIS · AIS not configured here' : 'OSIRIS',
         coords,
         actions: [satelliteView(coords[0], coords[1], 9)],
       }));
@@ -2733,11 +2735,15 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   useEffect(() => {
     if (!mapReady) return;
     // Live ship counts mean something only while AIS positions are arriving.
-    const ais = (data.maritime_ships?.length ?? 0) > 0;
-    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank, throughput: p.throughput, ships_nearby: p.ships_nearby, ships_waiting: p.ships_waiting, congestion: p.congestion, ais } })) : []);
-    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, traffic: c.traffic, risk: c.risk, share: c.share, ships_nearby: c.ships_nearby, ais } })) : []);
+    // The route's own state separates "feed on, sea quiet" (a real zero) from
+    // "no AIS key on this deployment" (no positions can ever arrive); the
+    // ship count alone cannot.
+    const aisState = data.maritime_ais?.state as string | undefined;
+    const ais = (data.maritime_ships?.length ?? 0) > 0 || aisState === 'live' || aisState === 'quiet';
+    setGeo('maritime', activeLayers.maritime && data.maritime_ports ? data.maritime_ports.map((p: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] }, properties: { name: p.name, country: p.country, type: p.type, volume: p.volume, fleet: p.fleet, rank: p.rank, throughput: p.throughput, ships_nearby: p.ships_nearby, ships_waiting: p.ships_waiting, congestion: p.congestion, ais, ais_state: aisState ?? '' } })) : []);
+    setGeo('maritime-choke', activeLayers.maritime && data.maritime_chokepoints ? data.maritime_chokepoints.map((c: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [c.lng, c.lat] }, properties: { name: c.name, traffic: c.traffic, risk: c.risk, share: c.share, ships_nearby: c.ships_nearby, ais, ais_state: aisState ?? '' } })) : []);
     setGeo('maritime-ships', activeLayers.maritime && data.maritime_ships ? data.maritime_ships.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name || s.mmsi?.toString(), mmsi: s.mmsi, timestamp: s.timestamp, type: s.type || 'cargo', speed: s.speed, heading: s.heading, destination: s.destination, flag: s.flag } })) : []);
-  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, activeLayers.maritime, setGeo]);
+  }, [mapReady, data.maritime_ports, data.maritime_chokepoints, data.maritime_ships, data.maritime_ais, activeLayers.maritime, setGeo]);
 
   useEffect(() => {
     if (!mapReady) return;
