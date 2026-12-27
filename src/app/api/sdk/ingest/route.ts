@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { readCapped } from '@/lib/read-capped';
 
 /**
  * ╔══════════════════════════════════════════════════════════════════╗
@@ -113,11 +114,8 @@ function toStored(source: string, entity: Located) {
 
 export async function POST(request: NextRequest) {
   try {
-    if (Number(request.headers.get('content-length') || 0) > MAX_BODY_BYTES) {
-      return reply(413, 0, 0, [`Payload larger than ${MAX_BODY_BYTES} bytes`]);
-    }
-    const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) {
+    const raw = await readCapped(request, MAX_BODY_BYTES);
+    if (raw === null) {
       return reply(413, 0, 0, [`Payload larger than ${MAX_BODY_BYTES} bytes`]);
     }
     let body: { source?: unknown; apiKey?: unknown; entities?: unknown } | null;

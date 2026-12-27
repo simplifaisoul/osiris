@@ -6,6 +6,7 @@
  * in a URL or a tool argument, where they would end up in logs and transcripts.
  */
 import { NextResponse } from 'next/server';
+import { readCapped } from '@/lib/read-capped';
 import { getClientIp, isRateLimited } from '@/lib/ssrf-guard';
 import { DEPTHS, askRun, estimateCalls } from './engine';
 import {
@@ -49,12 +50,10 @@ export function siteOrigin(req: Request): string {
   return `${proto === 'http' ? 'http' : 'https'}://${host}`;
 }
 
-/** A JSON body, capped in size. Null when it is missing, too big or not an object. */
+/** A JSON body, capped in bytes. Null when it is missing, too big or not an object. */
 export async function readBody(req: Request, max = 64_000): Promise<Record<string, unknown> | null> {
-  const declared = Number(req.headers.get('content-length') || 0);
-  if (declared > max) return null;
-  const raw = await req.text().catch(() => '');
-  if (raw.length > max) return null;
+  const raw = await readCapped(req, max).catch(() => '');
+  if (raw === null) return null;
   if (!raw.trim()) return {};
   try {
     const v = JSON.parse(raw);
