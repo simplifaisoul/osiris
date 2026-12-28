@@ -136,6 +136,16 @@ import { fetchShizuokaCameras } from './shizuoka';
 import { fetchMackinacCameras } from './mackinac';
 import { fetchWellingtonCameras } from './wellington';
 import { fetchToprCameras } from './topr';
+import { fetchChmiCameras } from './chmi';
+import { fetchTaiwanRiverCameras } from './taiwan-rivers';
+import { fetchRedmondCameras } from './redmond';
+import { fetchSurreyCameras } from './surrey';
+import { fetchVancouverCameras } from './vancouver';
+import { fetchBrisbaneFloodCameras } from './brisbane-floods';
+import { fetchEssexCameras } from './essex';
+import { fetchCumbriaCameras } from './cumbria';
+import { fetchNorthYorkshireCameras } from './north-yorkshire';
+import { fetchEileanSiarCameras } from './eilean-siar';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -639,6 +649,16 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'mackinac': fetchMackinacCameras,
   'wellington': fetchWellingtonCameras,
   'topr': fetchToprCameras,
+  'chmi': fetchChmiCameras,
+  'taiwan-rivers': fetchTaiwanRiverCameras,
+  'redmond': fetchRedmondCameras,
+  'surrey': fetchSurreyCameras,
+  'vancouver': fetchVancouverCameras,
+  'brisbane-floods': fetchBrisbaneFloodCameras,
+  'essex': fetchEssexCameras,
+  'cumbria': fetchCumbriaCameras,
+  'north-yorkshire': fetchNorthYorkshireCameras,
+  'eilean-siar': fetchEileanSiarCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -693,8 +713,9 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    their ~65 and ~115. Chile reads each of its ~100 cameras' pages, and Sejong
    each of its ~48 cameras' player pages before asking for their playlists;
    Magelang asks for each of its ~50. Japan's park cameras have a page each,
-   ~35 in all. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile', 'sejong', 'magelang', 'japan-parks']);
+   ~35 in all. Taiwan's highway list sometimes stalls, and is asked for up to
+   three times, 8s each. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile', 'sejong', 'magelang', 'japan-parks', 'taiwan', 'taiwan-rivers', 'surrey']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1165,6 +1186,18 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 45.2 && lat < 46.4 && lng > -85.3 && lng < -84.1) regions.push('mackinac');
   if (lat > -41.9 && lat < -40.8 && lng > 174.2 && lng < 175.4) regions.push('wellington');
   if (lat > 48.7 && lat < 49.8 && lng > 19.3 && lng < 20.6) regions.push('topr');
+  // Czech weather stations, Taiwan's rivers, Redmond, Surrey, Vancouver and Brisbane's flood cameras
+  if (lat > 48.5 && lat < 51.1 && lng > 12.0 && lng < 18.9) regions.push('chmi');
+  if (lat > 21.9 && lat < 25.4 && lng > 119.9 && lng < 122.1) regions.push('taiwan-rivers');
+  if (lat > 47.55 && lat < 47.8 && lng > -122.25 && lng < -122.0) regions.push('redmond');
+  if (lat > 48.95 && lat < 49.3 && lng > -123.0 && lng < -122.6) regions.push('surrey');
+  if (lat > 49.15 && lat < 49.35 && lng > -123.3 && lng < -122.95) regions.push('vancouver');
+  if (lat > -27.75 && lat < -27.25 && lng > 152.7 && lng < 153.3) regions.push('brisbane-floods');
+  // Essex, Cumbria and North Yorkshire in England, and Scotland's Western Isles
+  if (lat > 51.44 && lat < 52.1 && lng > -0.02 && lng < 1.3) regions.push('essex');
+  if (lat > 53.95 && lat < 55.25 && lng > -3.75 && lng < -2.0) regions.push('cumbria');
+  if (lat > 53.6 && lat < 54.7 && lng > -2.6 && lng < -0.1) regions.push('north-yorkshire');
+  if (lat > 56.7 && lat < 58.6 && lng > -7.8 && lng < -6.1) regions.push('eilean-siar');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)

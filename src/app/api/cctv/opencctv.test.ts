@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mapRecord, streamKind, sample, idsInBox, TURKEY_BOX, type OpenCctvRecord } from './opencctv';
+import { RIVER_CAMERAS } from './taiwan-rivers.generated';
 
 /** A representative row from /api/cameras/batch. */
 const sampleRow: OpenCctvRecord = {
@@ -121,6 +122,14 @@ describe('mapRecord', () => {
       'https://sejongn2.kr/weblive/live/20221118000000002006/index.m3u8',
       'https://dev.cctv.magelangkota.go.id/memfs/7df59214-0e5b-40df-b467-75a7857b0159.m3u8',
     ]) expect(mapRecord({ ...sampleRow, feed_type: feed_url.endsWith('.m3u8') ? 'hls' : 'image', feed_url })).toBeNull();
+  });
+
+  it('leaves twipcam’s small copies of Taiwan’s river cameras to taiwan-rivers.ts, and keeps the ones it does not have', () => {
+    const [, lat, lng] = RIVER_CAMERAS[69];
+    const copy = { ...sampleRow, id: 'twipcam-wra-002808', lat, lng, feed_type: 'image', feed_url: 'https://c01.twipcam.com/cam/snapshot/wra-002808.jpg' };
+    expect(mapRecord(copy)).toBeNull();
+    expect(mapRecord({ ...copy, lat: lat + 0.01 })?.id).toBe('occ-twipcam-wra-002808');
+    expect(mapRecord({ ...copy, id: 'twipcam-t1-185k-485' })?.id).toBe('occ-twipcam-t1-185k-485');
   });
 
   it('falls back through name, city, then a placeholder', () => {

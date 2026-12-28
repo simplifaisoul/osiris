@@ -1,6 +1,7 @@
 import { stealthFetch } from '@/lib/stealthFetch';
 import { cachedSource } from '@/lib/sourceCache';
 import { MACAU_STREAMS } from './macau';
+import { atRiverStation } from './taiwan-rivers';
 import { proxiedImageUrl, type CctvCamera, type CctvStreamType } from './types';
 
 /**
@@ -152,6 +153,9 @@ export function mapRecord(rec: OpenCctvRecord): CctvCamera | null {
   const { lat, lng } = rec;
   if (typeof lat !== 'number' || typeof lng !== 'number') return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  /* ./taiwan-rivers has the Water Resources Agency's river cameras at full
+     size; twipcam's copies of them are 640×360. */
+  if (rec.id.startsWith('twipcam-wra-') && atRiverStation(lat, lng)) return null;
 
   /* A snapshot tile re-requests with `?_t=` on every refresh. Where the source
      has recorded that a query string breaks the URL, that tile would turn into
