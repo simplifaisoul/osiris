@@ -102,7 +102,8 @@ export function refreshInterval(kind: PreviewKind, url = ''): number {
 }
 
 /**
- * Runs `refresh` every `every` ms while the page is on screen. A hidden tab asks
+ * Runs `refresh` every `every` ms while the page is on screen, for the operators
+ * in PICTURE_PERIODS; every other camera keeps a plain timer. A hidden tab asks
  * for nothing; coming back to it refreshes at once if one was missed. Returns
  * the function that stops it.
  */

@@ -230,8 +230,13 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
     const targetUrl = camera.feed_url || camera.stream_url;
     if (!targetUrl) return;
 
-    // Every 5 s, or as often as the operator posts a new picture where that is known.
-    return refreshWhileVisible(() => setImageUrl(freshen(targetUrl)), picturePeriod(targetUrl) ?? 5000);
+    const refreshImage = () => setImageUrl(freshen(targetUrl));
+    // As often as the operator posts a new picture, where that is known.
+    const period = picturePeriod(targetUrl);
+    if (period) return refreshWhileVisible(refreshImage, period);
+
+    const iv = setInterval(refreshImage, 5000); // 5s refresh for JPG
+    return () => clearInterval(iv);
   }, [camera, streamType]);
 
   // The detector reads a stream camera's frames from the <video> playing it.
