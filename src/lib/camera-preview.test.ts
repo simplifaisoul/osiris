@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { previewMedia, refreshInterval, VIDEO_KINDS, type PreviewKind } from './camera-preview';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { freshen, previewMedia, refreshInterval, refreshWhileVisible, VIDEO_KINDS, type PreviewKind } from './camera-preview';
 
 describe('previewMedia', () => {
   it('treats a missing stream_type as a snapshot, like the full viewer', () => {
@@ -62,6 +62,64 @@ describe('refreshInterval', () => {
     // Re-pointing an HLS or MJPEG source tears down a stream that is already live.
     expect(refreshInterval('hls')).toBe(0);
     expect(refreshInterval('mjpeg')).toBe(0);
+  });
+});
+
+describe('City of Austin pictures, posted every 5 minutes', () => {
+  const austin = 'https://cctv.austinmobility.io/image/200.jpg';
+  const FIVE_MIN = 300_000;
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('are asked for every 5 minutes, not at the snapshot rate', () => {
+    expect(refreshInterval('jpg', austin)).toBe(FIVE_MIN);
+    expect(refreshInterval('jpg', 'https://x/cam.jpg')).toBe(15000);
+    expect(refreshInterval('jpg', '/api/cctv/singapore?id=1')).toBe(15000);
+  });
+
+  it('keep one link for each 5 minutes, so the browser cache answers', () => {
+    vi.useFakeTimers({ now: 1000 * FIVE_MIN });
+    expect(freshen(austin)).toBe(`${austin}?_t=1000`);
+    vi.setSystemTime(1001 * FIVE_MIN - 1);
+    expect(freshen(austin)).toBe(`${austin}?_t=1000`);
+    vi.setSystemTime(1001 * FIVE_MIN);
+    expect(freshen(austin)).toBe(`${austin}?_t=1001`);
+  });
+
+  it('leave every other camera with a new link each time', () => {
+    vi.useFakeTimers({ now: 5 });
+    expect(freshen('https://x/cam.jpg')).toBe('https://x/cam.jpg?_t=5');
+    expect(freshen('/api/cctv/singapore?id=1')).toBe('/api/cctv/singapore?id=1&_t=5');
+  });
+});
+
+describe('refreshWhileVisible', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('stops while the tab is hidden, and catches up once when it is shown again', () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', page);
+    const show = (visible: boolean) => { page.hidden = !visible; page.dispatchEvent(new Event('visibilitychange')); };
+    const refresh = vi.fn();
+    const stop = refreshWhileVisible(refresh, 5000);
+
+    vi.advanceTimersByTime(10_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    show(false);
+    vi.advanceTimersByTime(60_000);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    show(true);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    // A quick look away misses nothing, so it asks for nothing.
+    show(false);
+    show(true);
+    expect(refresh).toHaveBeenCalledTimes(3);
+
+    stop();
+    vi.advanceTimersByTime(60_000);
+    show(false);
+    show(true);
+    expect(refresh).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -7,9 +7,11 @@
  * a URL, so this cannot be turned into a way to fetch anything else. Every hop
  * still goes through the SSRF guard, only real pictures are passed on, and a
  * frame is held for a few seconds so a dozen readers watching the same camera
- * cost its operator one request.
+ * cost its operator one request. Where the operator's schedule is known, it is
+ * held until the next picture is due.
  */
 import { getPayload, readSnapshot } from '@/lib/cctv-snapshot';
+import { picturePeriod } from '@/lib/camera-preview';
 import { haversine } from '@/lib/geo';
 import { safeFetch } from '@/lib/ssrf-guard';
 import { currentFrameUrl as singaporeFrameUrl, FRAME_ROUTE as SINGAPORE_FRAME_ROUTE } from '@/app/api/cctv/singapore';
@@ -212,7 +214,13 @@ async function fetchFrame(cam: CatalogueCamera & { still: string }): Promise<Fra
   return { bytes, type, at: new Date().toISOString() };
 }
 
-/** A camera's current frame: fetched, or the one fetched in the last few seconds. */
+/** When a frame fetched now is out of date: the same moment the viewer's link for it changes, or a few seconds on. */
+function heldUntil(still: string): number {
+  const period = picturePeriod(still);
+  return period ? (Math.floor(Date.now() / period) + 1) * period : Date.now() + HOLD_MS;
+}
+
+/** A camera's current frame: fetched, or the one still held. */
 export async function frameOf(cam: CatalogueCamera): Promise<Frame> {
   if (!cam.still) throw new FrameError(422, 'This camera is a live stream or web player: it has no still frame');
   const now = Date.now();
@@ -222,7 +230,7 @@ export async function frameOf(cam: CatalogueCamera): Promise<Frame> {
   if (pending) return pending;
   const job = fetchFrame(cam as CatalogueCamera & { still: string })
     .then(frame => {
-      held.set(cam.id, { ...frame, until: Date.now() + HOLD_MS });
+      held.set(cam.id, { ...frame, until: heldUntil(cam.still!) });
       // Held frames are a few seconds' worth; keep the map from growing with every camera ever asked for.
       if (held.size > 200) for (const [k, v] of held) if (v.until < Date.now() || held.size > 200) held.delete(k);
       return frame;

@@ -6,7 +6,7 @@ import { X, ExternalLink, RefreshCw, MapPin, Camera, CameraOff, Maximize2, Minim
 import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
 import { registerVideo, showLook } from '@/lib/vision/store';
-import { freshen, refreshInterval } from '@/lib/camera-preview';
+import { freshen, picturePeriod, refreshInterval, refreshWhileVisible } from '@/lib/camera-preview';
 import CameraVision, { VisionReport } from './CameraVision';
 
 interface CameraViewerProps {
@@ -65,6 +65,8 @@ export interface CameraCardProps {
 /** A camera: its picture, its analysis, and its controls. Positioned by whoever holds it. */
 export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen, tile, mini = false, controls }: CameraCardProps) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  /** The still last loaded: its link is not always new, and an unchanged one fires no load event. */
+  const loadedImage = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
@@ -213,8 +215,9 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
     // JPG fallback
     const targetUrl = camera.feed_url || camera.stream_url;
     if (targetUrl) {
-      const url = targetUrl.includes('?') ? `${targetUrl}&_t=${Date.now()}` : `${targetUrl}?_t=${Date.now()}`;
+      const url = freshen(targetUrl);
       setImageUrl(url);
+      if (loadedImage.current === url) setLoading(false);
     } else {
       setError(true);
       setLoading(false);
@@ -227,10 +230,12 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
     const targetUrl = camera.feed_url || camera.stream_url;
     if (!targetUrl) return;
 
-    const iv = setInterval(() => {
-      const url = targetUrl.includes('?') ? `${targetUrl}&_t=${Date.now()}` : `${targetUrl}?_t=${Date.now()}`;
-      setImageUrl(url);
-    }, 5000); // 5s refresh for JPG
+    const refreshImage = () => setImageUrl(freshen(targetUrl));
+    // As often as the operator posts a new picture, where that is known.
+    const period = picturePeriod(targetUrl);
+    if (period) return refreshWhileVisible(refreshImage, period);
+
+    const iv = setInterval(refreshImage, 5000); // 5s refresh for JPG
     return () => clearInterval(iv);
   }, [camera, streamType]);
 
@@ -254,8 +259,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
   const refresh = () => {
     const targetUrl = camera.feed_url || camera.stream_url;
     if (targetUrl) {
-      const url = targetUrl.includes('?') ? `${targetUrl}&_t=${Date.now()}` : `${targetUrl}?_t=${Date.now()}`;
-      setImageUrl(url);
+      setImageUrl(freshen(targetUrl));
     }
   };
   return (
@@ -467,7 +471,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
                 src={imageUrl}
                 alt={camera.name}
                 className={`w-full h-full ${fullscreen ? 'object-contain' : 'object-cover'}`}
-                onLoad={() => setLoading(false)}
+                onLoad={() => { loadedImage.current = imageUrl; setLoading(false); }}
                 onError={() => { setLoading(false); setError(true); }}
               />
             ) : null}

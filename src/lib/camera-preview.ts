@@ -55,9 +55,33 @@ export function previewMedia(cam: PreviewSource): { kind: PreviewKind; url: stri
   return null;
 }
 
-/** Cache-buster: snapshot feeds are one URL that returns a new frame each time. */
+/**
+ * Operators whose pictures change on a known, slow schedule, in ms by host.
+ * Asking more often than this only costs them traffic: City of Austin posts a
+ * new picture every 5 minutes and asked us to match it (issue 583).
+ */
+const PICTURE_PERIODS: Readonly<Record<string, number>> = {
+  'cctv.austinmobility.io': 5 * 60_000,
+};
+
+/** How often the operator behind a picture link posts a new one, or undefined when that is not known. */
+export function picturePeriod(url: string): number | undefined {
+  try {
+    return PICTURE_PERIODS[new URL(url).hostname];
+  } catch {
+    return undefined; // one of OSIRIS's own relative links
+  }
+}
+
+/**
+ * Cache-buster: snapshot feeds are one URL that returns a new frame each time.
+ * Where the operator's schedule is known the link changes only once per period,
+ * so opening the same camera again is answered by the browser's cache.
+ */
 export function freshen(url: string): string {
-  return url.includes('?') ? `${url}&_t=${Date.now()}` : `${url}?_t=${Date.now()}`;
+  const period = picturePeriod(url);
+  const t = period ? Math.floor(Date.now() / period) : Date.now();
+  return `${url}${url.includes('?') ? '&' : '?'}_t=${t}`;
 }
 
 /**
@@ -68,10 +92,33 @@ export function freshen(url: string): string {
  * clips are short and loop, so they go stale too, but re-pointing a `<video>`
  * restarts playback: doing that on the snapshot cadence would make every clip
  * stutter every 15 seconds, so they refresh far less often. HLS and MJPEG are
- * continuous streams and must never be re-pointed.
+ * continuous streams and must never be re-pointed. A snapshot whose operator
+ * posts on a known schedule is asked for on that schedule.
  */
-export function refreshInterval(kind: PreviewKind): number {
-  if (kind === 'jpg') return 15000;
+export function refreshInterval(kind: PreviewKind, url = ''): number {
+  if (kind === 'jpg') return picturePeriod(url) ?? 15000;
   if (kind === 'mp4') return 60000;
   return 0;
+}
+
+/**
+ * Runs `refresh` every `every` ms while the page is on screen, for the operators
+ * in PICTURE_PERIODS; every other camera keeps a plain timer. A hidden tab asks
+ * for nothing; coming back to it refreshes at once if one was missed. Returns
+ * the function that stops it.
+ */
+export function refreshWhileVisible(refresh: () => void, every: number): () => void {
+  let last = Date.now();
+  const run = () => {
+    if (document.hidden) return;
+    last = Date.now();
+    refresh();
+  };
+  const onVisibility = () => { if (Date.now() - last >= every) run(); };
+  const timer = setInterval(run, every);
+  document.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
 }

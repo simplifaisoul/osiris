@@ -96,6 +96,22 @@ describe('a frame', () => {
     expect(fetches).toHaveLength(1);
   });
 
+  it('is held until the next picture is due where the operator posts every 5 minutes', async () => {
+    const austin = cameraOf({ id: 'austin-200', lat: 30.27, lng: -97.74, feed_url: 'https://cctv.austinmobility.io/image/200.jpg' })!;
+    vi.useFakeTimers({ now: 1000 * 300_000 });
+    try {
+      await frameOf(austin);
+      vi.setSystemTime(1001 * 300_000 - 1);
+      await frameOf(austin);
+      expect(fetches).toHaveLength(1);
+      vi.setSystemTime(1001 * 300_000);
+      await frameOf(austin);
+      expect(fetches).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is refused when it is not a picture, too big, or the camera fails', async () => {
     reply = () => new Response('<html><script>steal()</script>', { headers: { 'content-type': 'image/jpeg' } });
     await expect(frameOf(cam())).rejects.toThrow('did not send a picture');

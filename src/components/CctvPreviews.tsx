@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
-import { freshen, previewMedia, refreshInterval, VIDEO_KINDS, type PreviewKind } from '@/lib/camera-preview';
+import { freshen, picturePeriod, previewMedia, refreshInterval, refreshWhileVisible, VIDEO_KINDS, type PreviewKind } from '@/lib/camera-preview';
 import { layoutTile, tileHeight, tilesOverlap, type TileGeometry } from '@/lib/map-tile-layout';
 import type { Map as MlMap } from 'maplibre-gl';
 
@@ -75,11 +75,12 @@ const FIT = 'h-full w-full object-cover transition-opacity duration-500';
 /** Snapshot and MJPEG feeds: an <img>, re-requested only if its kind needs it. */
 function ImageMedia({ cam: camera, onReady, onFail }: MediaProps) {
   const { kind, url } = camera.media;
-  const every = refreshInterval(kind);
+  const every = refreshInterval(kind, url);
   const [src, setSrc] = useState(() => (every ? freshen(url) : url));
 
   useEffect(() => {
     if (!every) return;
+    if (picturePeriod(url)) return refreshWhileVisible(() => setSrc(freshen(url)), every);
     /* Staggered, so eight tiles do not all hit their origin on the same tick. */
     let interval: ReturnType<typeof setInterval> | undefined;
     const first = setTimeout(() => {
