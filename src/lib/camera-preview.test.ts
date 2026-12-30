@@ -27,6 +27,10 @@ describe('previewMedia', () => {
     expect(previewMedia({ stream_type: 'iframe', stream_url: 'https://youtube.com/embed/x' })).toBeNull();
   });
 
+  it('leaves WebRTC streams as dots, so the map opens no media sessions by itself', () => {
+    expect(previewMedia({ stream_type: 'webrtc', stream_url: 'corrio:000044' })).toBeNull();
+  });
+
   it('leaves a kind it does not know as a dot', () => {
     expect(previewMedia({ stream_type: 'rtsp', stream_url: 'rtsp://x/1' })).toBeNull();
   });
