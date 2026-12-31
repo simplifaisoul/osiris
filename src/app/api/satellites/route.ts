@@ -1,7 +1,7 @@
 
 import { NextResponse } from 'next/server';
 import { stealthFetch } from '@/lib/stealthFetch';
-import { propagateTLE } from '@/lib/orbit';
+import { propagateWithOrbit } from '@/lib/orbit';
 
 export const maxDuration = 60;
 
@@ -64,13 +64,14 @@ function classifySatellite(name: string): { mission: string; color: string } {
  * it belongs to. src/lib/orbit.ts wraps satellite.js (already a dependency,
  * previously unused) for real SGP4/SDP4 and geodetic coordinates.
  */
-function propagateSGP4Simple(line1: string, line2: string): { lat: number; lng: number; alt: number } | null {
-  const p = propagateTLE(line1, line2);
+function propagateSGP4Simple(line1: string, line2: string, when: Date) {
+  const p = propagateWithOrbit(line1, line2, when);
   if (!p) return null;
   return {
     lat: Math.round(p.lat * 10000) / 10000,
     lng: Math.round(p.lng * 10000) / 10000,
     alt: Math.round(p.altKm),
+    orbit: p.orbit,
   };
 }
 
@@ -323,9 +324,12 @@ export async function GET() {
     }
 
     // No artificial cap — propagate all satellites, MapLibre handles it fine
+    // Every row is for this one moment, the answer's timestamp: the page moves
+    // each satellite on from there, however old a cached copy it was given.
+    const when = new Date();
     const satellites = [];
     for (const sat of allSats) {
-      const pos = propagateSGP4Simple(sat.line1, sat.line2);
+      const pos = propagateSGP4Simple(sat.line1, sat.line2, when);
       if (!pos) continue;
 
       const classification = classifySatellite(sat.name);
@@ -349,6 +353,7 @@ export async function GET() {
         lat: pos.lat,
         lng: pos.lng,
         alt: pos.alt,
+        orbit: pos.orbit,
         mission: classification.mission,
         color: classification.color,
         category,
@@ -374,7 +379,7 @@ export async function GET() {
         category_counts: categoryCounts,
         source,
         raw_count: allSats.length,
-        timestamp: new Date().toISOString(),
+        timestamp: when.toISOString(),
       }),
       cacheControl,
     };

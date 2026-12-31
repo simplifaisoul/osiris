@@ -1,3 +1,4 @@
+import type { OrbitElements } from './satellite-motion';
 import { twoline2satrec, propagate, gstime, eciToGeodetic, degreesLat, degreesLong } from 'satellite.js';
 
 /**
@@ -52,8 +53,29 @@ function parseTLE(line1: string, line2: string): Satrec | null {
   return satrec;
 }
 
-/** Position, plus orbital speed: the length of SGP4's inertial velocity, km/s. */
-function propagateSatrec(satrec: Satrec, when: Date): { position: SatPosition; speedKmS: number } | null {
+/**
+ * A position with the orbit it lies on: SGP4's mean elements at that moment,
+ * from which the page moves the satellite on by itself (satellite-motion.ts).
+ * Rounded to about a kilometre along the orbit.
+ */
+export function propagateWithOrbit(line1: string, line2: string, when: Date): (SatPosition & { orbit: OrbitElements }) | null {
+  const satrec = parseTLE(line1, line2);
+  const now = satrec && propagateSatrec(satrec, when);
+  if (!now) return null;
+  const { nm, em, im, Om, om, mm } = now.meanElements;
+  const deg = (rad: number) => Math.round(((((rad * 180) / Math.PI) % 360 + 360) % 360) * 100) / 100;
+  return {
+    ...now.position,
+    orbit: [
+      Math.round((nm * 1440 / (2 * Math.PI)) * 1e5) / 1e5,
+      Math.round(em * 1e4) / 1e4,
+      deg(im), deg(Om), deg(om), deg(mm),
+    ],
+  };
+}
+
+/** Position, orbital speed (the length of SGP4's inertial velocity, km/s) and mean elements. */
+function propagateSatrec(satrec: Satrec, when: Date) {
   let eci;
   try {
     eci = propagate(satrec, when);
@@ -75,7 +97,7 @@ function propagateSatrec(satrec: Satrec, when: Date): { position: SatPosition; s
   const speedKmS = velocity && typeof velocity !== 'boolean'
     ? Math.hypot(velocity.x, velocity.y, velocity.z)
     : NaN;
-  return { position: { lat, lng, altKm }, speedKmS };
+  return { position: { lat, lng, altKm }, speedKmS, meanElements: eci.meanElements };
 }
 
 /** A satellite right now: where it is and how it is moving. */

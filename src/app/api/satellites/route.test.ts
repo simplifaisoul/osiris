@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Counts builds: the route propagates every satellite once per build.
-const propagateTLE = vi.hoisted(() => vi.fn(() => ({ lat: 10, lng: 20, altKm: 400 })));
-vi.mock('@/lib/orbit', () => ({ propagateTLE }));
+const { ORBIT, propagateWithOrbit } = vi.hoisted(() => {
+  const ORBIT = [15.5, 0.0006, 51.63, 48.22, 184.6, 175.49];
+  return { ORBIT, propagateWithOrbit: vi.fn<(line1: string, line2: string, when: Date) => object>(() => ({ lat: 10, lng: 20, altKm: 400, orbit: ORBIT })) };
+});
+vi.mock('@/lib/orbit', () => ({ propagateWithOrbit }));
 
 const SATS = 5_100; // above the 5,000 below which the route treats its catalogue as incomplete and refetches
 const ISS_1 = '1 25544U 98067A   24146.40251785  .00015505  00000-0  27885-3 0  9997';
@@ -31,7 +34,7 @@ const freshGet = async () => {
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), 'osiris-sats-'));
   vi.spyOn(process, 'cwd').mockReturnValue(cwd);
-  propagateTLE.mockClear();
+  propagateWithOrbit.mockClear();
 });
 
 afterEach(() => {
@@ -51,7 +54,7 @@ describe('GET /api/satellites', () => {
     const first = await (await GET()).json();
     expect(first.raw_count).toBe(SATS);
     expect(first.total).toBe(SATS);
-    expect(propagateTLE).toHaveBeenCalledTimes(SATS);
+    expect(propagateWithOrbit).toHaveBeenCalledTimes(SATS);
     const downloads = fetchMock.mock.calls.length;
 
     vi.setSystemTime(Date.now() + 5_000);
@@ -59,14 +62,24 @@ describe('GET /api/satellites', () => {
     expect(second.headers.get('content-type')).toBe('application/json');
     expect(second.headers.get('cache-control')).toBe('public, s-maxage=120, stale-while-revalidate=300');
     expect((await second.json()).timestamp).toBe(first.timestamp);
-    expect(propagateTLE).toHaveBeenCalledTimes(SATS);
+    expect(propagateWithOrbit).toHaveBeenCalledTimes(SATS);
 
     vi.setSystemTime(Date.now() + 6_000);
     const third = await (await GET()).json();
     expect(third.timestamp).not.toBe(first.timestamp);
-    expect(propagateTLE).toHaveBeenCalledTimes(2 * SATS);
+    expect(propagateWithOrbit).toHaveBeenCalledTimes(2 * SATS);
     // The TLEs are still fresh, so only the positions were rebuilt.
     expect(fetchMock.mock.calls.length).toBe(downloads);
+  });
+
+  it('gives every satellite its orbit at the one moment the answer is stamped with', async () => {
+    vi.stubGlobal('fetch', celestrak());
+    const GET = await freshGet();
+
+    const body = await (await GET()).json();
+    expect(body.satellites[0].orbit).toEqual(ORBIT);
+    const moments = new Set(propagateWithOrbit.mock.calls.map(call => call[2].toISOString()));
+    expect([...moments]).toEqual([body.timestamp]);
   });
 
   it('shares one catalogue refresh and one build between concurrent requests', async () => {
@@ -80,6 +93,6 @@ describe('GET /api/satellites', () => {
     const urls = fetchMock.mock.calls.map(call => String(call[0]));
     expect(urls.length).toBeGreaterThan(1);
     expect(new Set(urls).size).toBe(urls.length);
-    expect(propagateTLE).toHaveBeenCalledTimes(SATS);
+    expect(propagateWithOrbit).toHaveBeenCalledTimes(SATS);
   });
 });

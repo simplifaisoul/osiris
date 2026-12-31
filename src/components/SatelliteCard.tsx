@@ -26,8 +26,8 @@ import type { EntityHit } from '@/lib/entity-search';
  * that does not move while the satellite does.
  *
  * Once the orbit reply lands, the card follows the satellite live: position,
- * speed and heading every second, the marker moved with it, and a picture of
- * the ground below, or a 3D model of the satellite at the press of a toggle.
+ * speed and heading every second, and a picture of the ground below, or a 3D
+ * model of the satellite at the press of a toggle.
  */
 
 export interface SatelliteDetail {
@@ -117,7 +117,7 @@ export default function SatelliteCard({ sat, onClose, onLive, onPick }: {
   onClose: () => void;
   /** A plane or satellite picked in the card's search box. */
   onPick?: (hit: EntityHit) => void;
-  /** Each second's live state, to move the marker with it. */
+  /** Each second's live state, for the map's flight to it. */
   onLive?: (state: SatState) => void;
 }) {
   const accent = colorSafe(sat.color);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { displayElevation, packOrbit, packVertices, parseColor, type SatPoint } from './satellite-layer';
+import { displayElevation, packOrbit, packOrbits, packVertices, parseColor, type SatPoint } from './satellite-layer';
 
 const sat = (o: Partial<SatPoint> = {}): SatPoint =>
   ({ lng: 0, lat: 0, altKm: 400, color: 0x00e5ff, size: 1, ...o });
@@ -107,6 +107,18 @@ describe('packVertices', () => {
     expect(v[13]).toBe(2);
     expect(v[10]).toBeCloseTo(0, 5);
     expect(v[11]).toBeCloseTo(1, 5);
+  });
+});
+
+describe('packOrbits', () => {
+  it('lays out 6 floats per satellite, in radians', () => {
+    const v = packOrbits([sat(), sat({ orbit: [1440, 0.5, 90, 180, 270, 45] })]);
+    expect(v).toHaveLength(12);
+    [2 * Math.PI, 0.5, Math.PI / 2, Math.PI, 1.5 * Math.PI, Math.PI / 4].forEach((want, k) => expect(v[6 + k]).toBeCloseTo(want, 5));
+  });
+
+  it('leaves a satellite without an orbit at zero mean motion, which the shader reads as fixed', () => {
+    expect(packOrbits([sat()])[0]).toBe(0);
   });
 });
 

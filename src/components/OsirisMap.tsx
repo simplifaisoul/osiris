@@ -27,6 +27,7 @@ import SatelliteCard, { type SatelliteDetail } from '@/components/SatelliteCard'
 import AircraftCard, { type AircraftMapState, type AircraftSelection } from '@/components/AircraftCard';
 import type { SatState } from '@/lib/orbit';
 import { orbitUrl, readEphemeris } from '@/lib/satellite-live';
+import { orbitAt, type OrbitElements } from '@/lib/satellite-motion';
 import CctvPreviews, { type PreviewCamera } from '@/components/CctvPreviews';
 import MapControls from '@/components/MapControls';
 import { publishTraffic, setViewMode, trafficTime } from '@/lib/aircraft-view';
@@ -55,6 +56,14 @@ interface SatelliteRow {
   mission?: string;
   category?: string;
   noradId?: string;
+  orbit?: OrbitElements;
+}
+
+/** A row where its satellite is now, rather than when the catalogue was built. */
+function satelliteNow(row: SatelliteRow, epochMs: number): SatelliteRow {
+  if (!row.orbit) return row;
+  const at = orbitAt(row.orbit, epochMs, Date.now());
+  return { ...row, lng: at.lng, lat: at.lat, alt: at.altKm };
 }
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -313,6 +322,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   // pick() returns an index into the array last handed to setPoints, so the
   // matching catalogue rows are kept in the same order to resolve it.
   const satRowsRef = useRef<SatelliteRow[]>([]);
+  /** The moment those rows' positions and orbits are for, ms. */
+  const satEpochRef = useRef(0);
   /** Index of the selected satellite in the array last handed to setPoints. */
   const satPickedRef = useRef<number | null>(null);
   /** The selection's NORAD id. The index moves whenever the catalogue is
@@ -324,12 +335,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   const satFlightRef = useRef<{ at: number; zoom: number; pitch?: number } | null>(null);
   const [selectedSat, setSelectedSat] = useState<SatelliteDetail | null>(null);
 
-  /** Each second's live fix: the marker goes where the satellite is now, not
-   *  where the catalogue last put it. The first fix also finishes the flight
-   *  there, since the catalogue position can be minutes old. */
+  /** The first live fix finishes the flight on the satellite. The marker needs
+   *  no moving: the layer keeps every satellite where it is now. */
   const onSatLive = useCallback((s: SatState) => {
-    const idx = satPickedRef.current;
-    if (idx !== null) satLayerRef.current?.movePoint(idx, s);
     const flight = satFlightRef.current;
     satFlightRef.current = null;
     const map = mapRef.current;
@@ -409,8 +417,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   const openSatellite = useCallback((idx: number, pitch?: number) => {
     const map = mapRef.current;
     const layer = satLayerRef.current;
-    const p = satRowsRef.current[idx];
-    if (!map || !layer || !p) return;
+    const row = satRowsRef.current[idx];
+    if (!map || !layer || !row) return;
+    const p = satelliteNow(row, satEpochRef.current);
     clearAircraft();
 
     // The readout is a panel, not a MapLibre popup: a popup can only anchor
@@ -1429,7 +1438,10 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       if (hits.some(f => f.layer?.id && CLICKABLE_LAYERS.has(f.layer.id))) return;
       // An OI arc or point is picked on the GPU too, and it is in front: the click is OI's.
       if (oiGlobeRef.current?.hit(e.point)) return;
-      const idx = layer.pick(e.point.x, e.point.y);
+      // Zoomed in, a satellite can leave its own marker's width between the aim
+      // and the click, so where it was a moment ago counts as well.
+      const { x, y } = e.point;
+      const idx = layer.pick(x, y) ?? layer.pick(x, y, 150) ?? layer.pick(x, y, 300);
       const p = idx == null ? null : satRowsRef.current[idx];
       // Clicking past every satellite is how a selection is dismissed, so an
       // empty click has to clear the ring and the track rather than leave them
@@ -2464,6 +2476,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     lng: s.lng,
     lat: s.lat,
     altKm: s.alt,
+    orbit: s.orbit,
     color: parseColor(satColorFor(s.category, s.color, palette)),
     // Stations are the ones an operator is usually looking for, so they get
     // to be findable in a field of several hundred identical dots.
@@ -2488,20 +2501,22 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     satLayerRef.current?.setSelected(i);
     // The satellite has moved since it was clicked; the readout should say where
     // it is now, not where it was.
-    setSelectedSat(prev => (prev ? { ...prev, lat: rows[i].lat, lng: rows[i].lng, alt: rows[i].alt } : prev));
+    const { lat, lng, alt } = satelliteNow(rows[i], satEpochRef.current);
+    setSelectedSat(prev => (prev ? { ...prev, lat, lng, alt } : prev));
   }, [clearSat]);
 
   useEffect(() => {
     if (!mapReady) return;
     const sats = data.satellites || [];
     const al = activeLayers as any;
+    satEpochRef.current = data.satellites_epoch || 0;
     
     // If 'All Satellites' is on, show everything
     if (al.satellites) {
       setGeo('satellites', sats.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name, color: satColorFor(s.category, s.color, palette), mission: s.mission, alt: s.alt, noradId: s.noradId, category: s.category } })));
       satRowsRef.current = sats;
       publishSearchable({ satellites: sats });
-      satLayerRef.current?.setPoints(toSatPoints(sats));
+      satLayerRef.current?.setPoints(toSatPoints(sats), satEpochRef.current);
       resyncSatSelection(sats);
       return;
     }
@@ -2527,7 +2542,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     setGeo('satellites', filtered.map((s: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lng, s.lat] }, properties: { name: s.name, color: satColorFor(s.category, s.color, palette), mission: s.mission, alt: s.alt, noradId: s.noradId, category: s.category } })));
     satRowsRef.current = filtered;
     publishSearchable({ satellites: filtered });
-    satLayerRef.current?.setPoints(toSatPoints(filtered));
+    satLayerRef.current?.setPoints(toSatPoints(filtered), satEpochRef.current);
     resyncSatSelection(filtered);
   }, [mapReady, data.satellites, activeLayers.satellites, (activeLayers as any).sat_comms, (activeLayers as any).sat_military, (activeLayers as any).sat_navigation, (activeLayers as any).sat_earth, (activeLayers as any).sat_science, setGeo, toSatPoints, resyncSatSelection, clearSat]);
 

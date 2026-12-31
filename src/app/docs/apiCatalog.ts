@@ -100,7 +100,8 @@ export const API_GROUPS: ApiGroup[] = [
         method: 'GET',
         summary: 'Tracked orbital objects with TLE-derived positions.',
         returns: ['satellites', 'total', 'category_counts', 'raw_count', 'timestamp'],
-        notes: 'Sourced from celestrak.org. `category_counts` breaks the set down by mission type.',
+        notes:
+          'Sourced from celestrak.org. `category_counts` breaks the set down by mission type. Positions are for `timestamp`; `orbit` holds the mean elements at that moment (mean motion in rev/day, eccentricity, then inclination, node, perigee and mean anomaly in degrees), enough to move each satellite on without asking again.',
       },
       {
         path: '/api/space-weather',
