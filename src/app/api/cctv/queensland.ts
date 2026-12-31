@@ -76,6 +76,8 @@ export interface PictureRules {
   staleMs?: number;
   /** Byte sizes of the agency's "camera unavailable" cards. */
   cards?: ReadonlySet<number>;
+  /** How long a picture's server has to answer; 3 s unless given. */
+  timeoutMs?: number;
 }
 
 /**
@@ -83,9 +85,9 @@ export interface PictureRules {
  * stand-in card is not; a check that fails on our side says nothing about the
  * camera, so it keeps its place.
  */
-async function isCurrent(cam: CctvCamera, now: number, { staleMs = STALE_MS, cards }: PictureRules): Promise<boolean> {
+export async function isCurrent(cam: CctvCamera, now: number, { staleMs = STALE_MS, cards, timeoutMs = 3000 }: PictureRules): Promise<boolean> {
   try {
-    const res = await fetch(cam.feed_url!, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(3000) });
+    const res = await fetch(cam.feed_url!, { method: 'HEAD', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok || cards?.has(Number(res.headers.get('content-length')))) return false;
     const modified = Date.parse(res.headers.get('last-modified') ?? '');
     return !Number.isFinite(modified) || now - modified < staleMs;

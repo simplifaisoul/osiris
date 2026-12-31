@@ -146,6 +146,14 @@ import { fetchEssexCameras } from './essex';
 import { fetchCumbriaCameras } from './cumbria';
 import { fetchNorthYorkshireCameras } from './north-yorkshire';
 import { fetchEileanSiarCameras } from './eilean-siar';
+import { fetchQueenslandCouncilCameras } from './queensland-councils';
+import {
+  fetchBellingenCameras, fetchDupageCameras, fetchHiroshimaCameras, fetchLovelandCameras, fetchMunakataCameras, fetchSpokaneCountyCameras,
+} from './map-layer-cameras';
+import { fetchTweedCameras } from './tweed';
+import { fetchHamamatsuCameras } from './hamamatsu';
+import { fetchPortHoustonCameras } from './port-houston';
+import { fetchIdahoViewCameras } from './idaho-views';
 import { fetchHorizonsCameras } from './horizons';
 import {
   fetchLatamLiveCameras,
@@ -659,6 +667,17 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'cumbria': fetchCumbriaCameras,
   'north-yorkshire': fetchNorthYorkshireCameras,
   'eilean-siar': fetchEileanSiarCameras,
+  'queensland-councils': fetchQueenslandCouncilCameras,
+  'tweed': fetchTweedCameras,
+  'bellingen': fetchBellingenCameras,
+  'hiroshima': fetchHiroshimaCameras,
+  'hamamatsu': fetchHamamatsuCameras,
+  'munakata': fetchMunakataCameras,
+  'dupage': fetchDupageCameras,
+  'loveland': fetchLovelandCameras,
+  'spokane-county': fetchSpokaneCountyCameras,
+  'port-houston': fetchPortHoustonCameras,
+  'idaho-views': fetchIdahoViewCameras,
   'eastasia': fetchEastAsiaCameras,
   'seasia': fetchSeAsiaCameras,
   'westasia': fetchWestAsiaCameras,
@@ -714,8 +733,8 @@ const PAGED_REGION_BUDGET_MS = 30_000;
    each of its ~48 cameras' player pages before asking for their playlists;
    Magelang asks for each of its ~50. Japan's park cameras have a page each,
    ~35 in all. Taiwan's highway list sometimes stalls, and is asked for up to
-   three times, 8s each. */
-const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile', 'sejong', 'magelang', 'japan-parks', 'taiwan', 'taiwan-rivers', 'surrey']);
+   three times, 8s each. Queensland's councils' ~450 pictures are each asked for. */
+const SLOW_REGIONS = new Set(['florida', 'georgia', 'queensland', 'japan-rivers', 'austin', 'missouri', 'madrid', 'seattle', 'semarang', 'croatia', 'chungju', 'ansan', 'yogyakarta', 'busan', 'asan', 'geoje', 'yeosu', 'chile', 'sejong', 'magelang', 'japan-parks', 'taiwan', 'taiwan-rivers', 'surrey', 'queensland-councils']);
 
 /**
  * Regions are fetched a few at a time, not all forty-eight at once.
@@ -1198,6 +1217,20 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
   if (lat > 53.95 && lat < 55.25 && lng > -3.75 && lng < -2.0) regions.push('cumbria');
   if (lat > 53.6 && lat < 54.7 && lng > -2.6 && lng < -0.1) regions.push('north-yorkshire');
   if (lat > 56.7 && lat < 58.6 && lng > -7.8 && lng < -6.1) regions.push('eilean-siar');
+  // Council flood cameras in Queensland and New South Wales
+  if (lat > -29.3 && lat < -9 && lng > 137.9 && lng < 154) regions.push('queensland-councils');
+  if (lat > -28.7 && lat < -28.0 && lng > 153.0 && lng < 153.8) regions.push('tweed');
+  if (lat > -30.8 && lat < -30.0 && lng > 152.3 && lng < 153.3) regions.push('bellingen');
+  // Hiroshima Prefecture, Hamamatsu and Munakata in Japan
+  if (lat > 33.9 && lat < 35.25 && lng > 131.9 && lng < 133.6) regions.push('hiroshima');
+  if (lat > 34.5 && lat < 35.4 && lng > 137.4 && lng < 138.1) regions.push('hamamatsu');
+  if (lat > 33.6 && lat < 34.0 && lng > 130.3 && lng < 130.8) regions.push('munakata');
+  // DuPage County, Loveland, Spokane County's parks, Port Houston, and Idaho's air quality cameras
+  if (lat > 41.6 && lat < 42.1 && lng > -88.4 && lng < -87.8) regions.push('dupage');
+  if (lat > 40.2 && lat < 40.6 && lng > -105.3 && lng < -104.8) regions.push('loveland');
+  if (lat > 47.1 && lat < 48.2 && lng > -118.0 && lng < -116.9) regions.push('spokane-county');
+  if (lat > 29.4 && lat < 29.9 && lng > -95.3 && lng < -94.7) regions.push('port-houston');
+  if (lat > 41.9 && lat < 49.1 && lng > -117.3 && lng < -111.0) regions.push('idaho-views');
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
