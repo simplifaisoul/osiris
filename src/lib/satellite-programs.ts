@@ -1,7 +1,7 @@
-export type SatelliteProgramKind = 'marker' | 'pick' | 'orbit';
+export type SatelliteProgramKind = 'marker' | 'pick' | 'line' | 'fill';
 type Shader = { variantName: string; vertexShaderPrelude: string; define?: string };
 
-/** Bounded per-context shader cache; picking and orbit programs are demand-only. */
+/** Bounded per-context shader cache; picking and the selection's programs are demand-only. */
 export function createSatelliteProgramCache<T>(
   compile: (kind: SatelliteProgramKind, prelude: string, define: string) => T,
   destroy: (program: T) => void,

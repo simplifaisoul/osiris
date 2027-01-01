@@ -12,13 +12,13 @@ describe('satellite GPU program lifecycle', () => {
     for (let i = 0; i < 30; i++) cache.get(shader(i % 2 ? 'globe' : 'mercator'), 'marker');
     expect(cache.get(shader('globe'), 'marker')).toBe(first);
     expect(compile).toHaveBeenCalledTimes(2);
-    // No hidden pick/orbit compilation when merely drawing markers.
+    // No hidden pick/line/fill compilation when merely drawing markers.
     expect(compile.mock.calls.every(args => args[0] === 'marker')).toBe(true);
   });
-  it('releases all programs, including pick/orbit, when evicting or removing a map', () => {
+  it('releases all programs, including pick and line, when evicting or removing a map', () => {
     const compile = vi.fn(() => ({})); const destroy = vi.fn();
     const cache = createSatelliteProgramCache(compile, destroy, 2);
-    for (const kind of ['marker', 'pick', 'orbit'] as const) cache.get(shader('a'), kind);
+    for (const kind of ['marker', 'pick', 'line'] as const) cache.get(shader('a'), kind);
     cache.get(shader('b'), 'marker'); cache.get(shader('c'), 'marker');
     expect(destroy).toHaveBeenCalledTimes(3);
     cache.clear(); cache.clear();

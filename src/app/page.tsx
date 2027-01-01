@@ -1160,7 +1160,7 @@ export default function Dashboard() {
          the layer on again tries afresh. */
       layerFetchedRef.current.add('satellites');
       const loadSatellites = (attempt: number) => {
-        fetchEndpoint('/api/satellites', undefined, { signal: AbortSignal.timeout(60_000) })
+        fetchEndpoint('/api/satellites', d => ({ ...d, satellites_epoch: Date.parse(d.timestamp) }), { signal: AbortSignal.timeout(60_000) })
           .then(ok => {
             if (ok) return;
             if (attempt < 3) setTimeout(() => loadSatellites(attempt + 1), attempt * 15_000);
