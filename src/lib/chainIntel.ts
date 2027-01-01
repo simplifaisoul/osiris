@@ -8,7 +8,7 @@ import { matchExact, type SanctionEntry } from '@/lib/sanctions';
  *    BTC  mempool.space REST
  *    ETH  Blockscout v2 REST (also yields ENS + a spot exchange rate)
  *    SOL  public Solana JSON-RPC
- *    XNO  public Nano node RPC (SomeNano)
+ *    XNO  public Nano node RPC (Rainstorm City)
  *    USD  CoinGecko simple/price
  *
  *  Optional keys (ETHERSCAN_API_KEY / HELIUS_API_KEY) unlock deeper data
@@ -411,7 +411,7 @@ async function collectSolana(address: string): Promise<RawWallet> {
  * Nano node RPC: `{ action, ... }` POST bodies rather than JSON-RPC 2.0. The
  * node answers HTTP 200 with an `error` field for a bad or unopened account.
  */
-const NANO_RPC = 'https://node.somenano.com/proxy';
+const NANO_RPC = 'https://rainstorm.city/api';
 
 interface NanoBlock {
   type?: string;
