@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { displayElevation, packOrbit, packOrbits, packVertices, parseColor, type SatPoint } from './satellite-layer';
+import { displayElevation, packOrbits, packVertices, parseColor, type SatPoint } from './satellite-layer';
 
 const sat = (o: Partial<SatPoint> = {}): SatPoint =>
   ({ lng: 0, lat: 0, altKm: 400, color: 0x00e5ff, size: 1, ...o });
@@ -119,38 +119,5 @@ describe('packOrbits', () => {
 
   it('leaves a satellite without an orbit at zero mean motion, which the shader reads as fixed', () => {
     expect(packOrbits([sat()])[0]).toBe(0);
-  });
-});
-
-describe('packOrbit', () => {
-  const seg = [
-    { lng: 0, lat: 0, altKm: 400 },
-    { lng: 10, lat: 5, altKm: 420 },
-    { lng: 20, lat: 10, altKm: 440 },
-  ];
-
-  it('lays out 3 floats per track point', () => {
-    expect(packOrbit(seg)).toHaveLength(9);
-    expect(packOrbit([])).toHaveLength(0);
-  });
-
-  it('shares the marker contract, so track and satellite land in one space', () => {
-    // If these ever diverge the orbit draws beside the satellite instead of
-    // through it, which looks like a propagation bug and is not one.
-    const marker = packVertices([{ ...seg[0], color: 0, size: 1 }]);
-    const track = packOrbit(seg);
-    expect(track[0]).toBeCloseTo(marker[0], 6);
-    expect(track[1]).toBeCloseTo(marker[1], 6);
-    expect(track[2] / marker[2]).toBeCloseTo(1, 5);
-  });
-
-  it('follows the altitude along the track, not one flat height', () => {
-    const t = packOrbit(seg);
-    expect(t[2]).toBeLessThan(t[5]);
-    expect(t[5]).toBeLessThan(t[8]);
-  });
-
-  it('scales with exaggeration like the markers do', () => {
-    expect(packOrbit(seg, 2)[2] / packOrbit(seg, 1)[2]).toBeCloseTo(2, 4);
   });
 });

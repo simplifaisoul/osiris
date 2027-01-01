@@ -121,6 +121,10 @@ function ensureAircraftLayers(map: maplibregl.Map) {
  */
 const SAT_FLIGHT_MIN_ZOOM = 3;
 const SAT_FLIGHT_MAX_ZOOM = 4.5;
+/** On a phone the card covers the middle of the screen, so the satellite goes below it, from a little further out. */
+const SAT_FLIGHT_MAX_ZOOM_PHONE = 3.8;
+const isPhone = (map: maplibregl.Map) => map.getContainer().clientWidth < 768;
+const satFlightOffset = (map: maplibregl.Map): [number, number] => [0, isPhone(map) ? map.getContainer().clientHeight * 0.21 : 0];
 /** A first live fix later than this leaves the camera alone: the operator may have moved on. */
 const SAT_FLIGHT_REDIRECT_MS = 3000;
 
@@ -334,15 +338,20 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
    *  heading for, so the first live fix can finish it on the satellite. */
   const satFlightRef = useRef<{ at: number; zoom: number; pitch?: number } | null>(null);
   const [selectedSat, setSelectedSat] = useState<SatelliteDetail | null>(null);
+  /** The name tag beside the selected satellite. The layer moves it with the marker, frame by frame. */
+  const satLabelRef = useRef<HTMLDivElement>(null);
+  const satLabelAltRef = useRef<HTMLSpanElement>(null);
 
   /** The first live fix finishes the flight on the satellite. The marker needs
-   *  no moving: the layer keeps every satellite where it is now. */
+   *  no moving: the layer keeps every satellite where it is now. The name tag
+   *  gives the card's height, not the layer's slightly rougher one. */
   const onSatLive = useCallback((s: SatState) => {
+    if (satLabelAltRef.current) satLabelAltRef.current.textContent = `${Math.round(s.altKm).toLocaleString()} km`;
     const flight = satFlightRef.current;
     satFlightRef.current = null;
     const map = mapRef.current;
     if (flight && map && performance.now() - flight.at < SAT_FLIGHT_REDIRECT_MS) {
-      map.easeTo({ center: [s.lng, s.lat], zoom: flight.zoom, ...(flight.pitch === undefined ? {} : { pitch: flight.pitch }), duration: 900 });
+      map.easeTo({ center: [s.lng, s.lat], zoom: flight.zoom, offset: satFlightOffset(map), ...(flight.pitch === undefined ? {} : { pitch: flight.pitch }), duration: 900 });
     }
   }, []);
 
@@ -435,9 +444,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     // Take the operator to it at once: centred under the satellite, close
     // enough to see the region it is crossing. The first live fix redirects
     // this flight to where it is right now.
-    const zoom = Math.min(Math.max(map.getZoom(), SAT_FLIGHT_MIN_ZOOM), SAT_FLIGHT_MAX_ZOOM);
+    const zoom = Math.min(Math.max(map.getZoom(), SAT_FLIGHT_MIN_ZOOM), isPhone(map) ? SAT_FLIGHT_MAX_ZOOM_PHONE : SAT_FLIGHT_MAX_ZOOM);
     satFlightRef.current = { at: performance.now(), zoom, pitch };
-    map.easeTo({ center: [p.lng, p.lat], zoom, ...(pitch === undefined ? {} : { pitch }), duration: 1200 });
+    map.easeTo({ center: [p.lng, p.lat], zoom, offset: satFlightOffset(map), ...(pitch === undefined ? {} : { pitch }), duration: 1200 });
 
     // Its period and where it will be over the next minutes, for the live
     // readout. Fetched per click rather than bundled with the catalogue:
@@ -923,7 +932,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       }});
       // The spacecraft themselves, lifted to their orbit.
       if (!map.getLayer('sat-3d')) {
-        satLayerRef.current = createSatelliteLayer('sat-3d');
+        satLayerRef.current = createSatelliteLayer('sat-3d', at => {
+          const label = satLabelRef.current;
+          if (!label) return;
+          label.style.visibility = at ? 'visible' : 'hidden';
+          if (at) label.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, calc(-100% - 18px))`;
+        });
         map.addLayer(satLayerRef.current as any);
       }
 
@@ -4034,6 +4048,19 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           from the last one. */}
       {selectedAircraft && (
         <AircraftCard key={selectedAircraft.icao24} ac={selectedAircraft} onClose={clearAircraft} onMap={onAircraftMap} onPick={pickEntity} />
+      )}
+      {selectedSat && (
+        <div
+          key={`tag-${selectedSat.noradId ?? selectedSat.name}`}
+          ref={satLabelRef}
+          aria-hidden
+          className="pointer-events-none absolute left-0 top-0 z-[30] whitespace-nowrap border-b border-[#FFE352]/70 bg-black/80 px-2 py-1.5 font-mono text-[10px] leading-[1.45] text-[#D9D5CA]"
+          style={{ visibility: 'hidden' }}
+        >
+          <div className="text-[11px] font-bold tracking-wide text-[#FFE352]">{selectedSat.name}</div>
+          {selectedSat.mission && selectedSat.mission !== 'Unknown' && <div className="uppercase tracking-[0.08em]">{selectedSat.mission}</div>}
+          <div><span ref={satLabelAltRef}>{Math.round(selectedSat.alt).toLocaleString()} km</span>{selectedSat.noradId && ` · NORAD ${selectedSat.noradId}`}</div>
+        </div>
       )}
       {selectedSat && (
         <SatelliteCard
