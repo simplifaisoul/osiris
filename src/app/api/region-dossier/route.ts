@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { httpJson } from '@/lib/httpJson';
+import { mexicoMunicipality } from '@/lib/mexico-municipality';
 import { nearestTown } from '@/lib/places';
 import { serverPlaces } from '@/lib/places-server';
 import { cachedSource } from '@/lib/sourceCache';
@@ -153,6 +154,20 @@ export async function GET(request: Request) {
   try {
     // Step 1: Which place was clicked (other steps depend on it).
     const place = placeAt(lat, lng);
+
+    // Load the optional boundary lookup separately. A slow INEGI download
+    // must never delay the main dossier or repeat its Wikipedia requests.
+    if (searchParams.get('municipality') === '1') {
+      try {
+        const municipality = place?.countryCode === 'MX'
+          ? await mexicoMunicipality(place.state, lat, lng) : null;
+        return NextResponse.json({ municipality }, {
+          headers: { 'Cache-Control': 'public, s-maxage=3600' },
+        });
+      } catch {
+        return NextResponse.json({ municipality: null }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
 
     let countryName = '';
     let countryCode = '';
