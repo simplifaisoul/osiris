@@ -29,8 +29,26 @@ const SKYLINE_ITALY: CctvCamera[] = [
   // Amalfi Coast
   { id: 'sky-it-amalfi', lat: 40.6333, lng: 14.6027, name: 'Amalfi Coast - Positano', city: 'Positano', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive259.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/campania/salerno/positano.html', source: 'SkylineWebcams' },
   
-  // Sicily
+  // Sicily. Until now this held a single external-only Etna link, so the
+  // island read as having no working camera even though SkylineWebcams lists
+  // over a hundred Sicilian webcams. The twelve below were taken from that
+  // listing on 2026-12-13: each snapshot answered with a real JPEG whose
+  // Last-Modified was minutes old, and each position was resolved with
+  // OpenStreetMap Nominatim and checked to fall in Sicily. The Etna volcano
+  // itself is covered playably by the INGV HLS channels in ./ingv.
   { id: 'sky-it-etna', lat: 37.7510, lng: 14.9934, name: 'Mount Etna - Volcano', city: 'Catania', country: 'Italy', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/catania/vulcano-etna.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-messina', lat: 38.1937571, lng: 15.5542082, name: 'Messina - Strait view', city: 'Messina', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive3016.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/messina/messina.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-taormina', lat: 37.8512218, lng: 15.2830191, name: 'Taormina', city: 'Taormina', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive891.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/messina/taormina.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-stromboli', lat: 38.7917963, lng: 15.2111752, name: 'Stromboli', city: 'Stromboli', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive474.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/messina/stromboli.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-mondello', lat: 38.2062142, lng: 13.3245517, name: 'Mondello Beach - Palermo', city: 'Palermo', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive571.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/palermo/spiaggia-mondello.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-palermo-port', lat: 38.1112268, lng: 13.3524434, name: 'Port of Palermo', city: 'Palermo', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive586.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/palermo/porto-palermo.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-cefalu', lat: 38.0349570, lng: 14.0244562, name: 'Cathedral Square in Cefalu', city: 'Cefalu', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive483.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/palermo/cefalu-piazza-duomo.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-mazara', lat: 37.6537292, lng: 12.5886912, name: 'Mazara del Vallo', city: 'Mazara del Vallo', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive3737.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/trapani/mazara-del-vallo.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-san-vito', lat: 38.1723470, lng: 12.7349320, name: 'San Vito Lo Capo - Baia della Tonnara', city: 'San Vito Lo Capo', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive2512.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/trapani/san-vito-lo-capo-baia-della-tonnara.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-marina-ragusa', lat: 36.7839507, lng: 14.5544944, name: 'Marina di Ragusa', city: 'Marina di Ragusa', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive259.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/ragusa/marina-ragusa.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-catania', lat: 37.5023612, lng: 15.0873718, name: 'City of Catania', city: 'Catania', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive1633.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/catania/centro-di-catania.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-enna', lat: 37.5667573, lng: 14.2807473, name: 'Enna - Piazza Vittorio Emanuele', city: 'Enna', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive5329.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/enna/piazza-vittorio-emanuele.html', source: 'SkylineWebcams' },
+  { id: 'sky-it-augusta-port', lat: 37.2369363, lng: 15.2196575, name: 'Port of Augusta', city: 'Augusta', country: 'Italy', feed_url: '/api/cctv/proxy?url=https%3A%2F%2Fcdn.skylinewebcams.com%2Flive6106.jpg', external_url: 'https://www.skylinewebcams.com/en/webcam/italia/sicilia/siracusa/porto-di-augusta.html', source: 'SkylineWebcams' },
 ];
 
 /* ── Autostrade per l'Italia — motorway cameras ──────────────── */

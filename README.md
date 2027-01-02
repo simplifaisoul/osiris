@@ -117,6 +117,14 @@ Source: [TxDOT ITS](https://its.txdot.gov/its/District/DAL/cameras).
 
 Run `npm test` for offline checks or `RUN_LIVE_TESTS=1 npx vitest run src/app/api/cctv/texas.test.ts` to check the public Texas inventory.
 
+### CCTV cameras and maritime AIS: what to expect
+
+**Cameras.** Open the SURVEIL group in the layer panel and turn on **CCTV Cameras** (on by default). At a wide view cameras are dots: click a dot to open its feed. Keep **Live Previews** on and zoom to street level (zoom 13 or more) and the nearest cameras show a live tile instead of a dot. Every feed is published by its operator on the open web, so watching costs nothing and needs no account. What you get varies by source: traffic authority cameras are usually still frames that refresh every few seconds, some are short video clips, and a few are continuous video streams. The viewer labels a still as a snapshot next to its live-at-source link. A camera to test with in Sicily is the INGV Etna channel: zoom to Etna, or open `https://www.ct.ingv.it/sezioniesterne/StreamingEtna.php` if the map is slow to load.
+
+**Why Sicily was thin.** The Italy layer's motorway cameras come from Autostrade per l'Italia, whose network is on the mainland only: its published list held 983 cameras on 2026-12-13 and the southernmost sat at 40.6 N. Sicily's tolled roads belong to the Consorzio per le Autostrade Siciliane and its toll-free trunk roads to ANAS, and neither publishes a public camera list OSIRIS can read today, so the island had one external Etna link and the two INGV volcano channels. The Italy layer now also carries a dozen Sicilian SkylineWebcams snapshots (Messina, Taormina, Palermo, Catania and others), each checked to return a fresh JPEG. Coverage on the island is still mostly webcams rather than road cameras, because that is what Sicilian operators publish.
+
+**Maritime.** Ports and chokepoints are a static register and always draw. Vessel positions come from the AIS stream at aisstream.io, which needs a free `AIS_API_KEY` on the server: without one no vessel will ever appear, however the map is set. `/api/maritime` now reports which case a deployment is in under `ais.state` (`not_configured`, `connecting`, `quiet` or `live`), and the layer panel row says the same in words. The subscription includes a Strait of Messina box, and Messina, Gioia Tauro and the strait itself are in the register, so a working feed shows the ferries crossing there. Note the stream runs in the server process: a long-lived deployment (the Docker image) holds it open, while a serverless deployment that freezes between requests cannot keep it alive and will sit at `connecting` or `quiet`.
+
 ### RECON Toolkit
 - **Port Scanner** — TCP connect scan with service fingerprinting
 - **DNS Lookup** — Full record resolution (A, AAAA, MX, NS, TXT, CNAME)

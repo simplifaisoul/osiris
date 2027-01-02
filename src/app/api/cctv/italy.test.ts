@@ -84,6 +84,21 @@ describe('fetchItalyCameras', () => {
     expect(cams.filter(c => c.source === "Autostrade per l'Italia").map(c => c.id)).toEqual(['it-aspi-7304']);
   });
 
+  it('carries playable Sicily webcams, not only the Etna link', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
+    const cams = await fetchItalyCameras();
+    // The pre-existing sky-it-etna pin is external-only and shares Catania
+    // with the new snapshot camera, so it is left out of this filter.
+    const sicily = cams.filter(c => c.id !== 'sky-it-etna' && ['Messina', 'Taormina', 'Stromboli', 'Palermo', 'Cefalu', 'Mazara del Vallo', 'San Vito Lo Capo', 'Marina di Ragusa', 'Catania', 'Enna', 'Augusta'].includes(c.city ?? ''));
+
+    expect(sicily.length).toBeGreaterThanOrEqual(10);
+    expect(sicily.every(c => typeof c.feed_url === 'string' && c.feed_url.startsWith('/api/cctv/proxy?url='))).toBe(true);
+    expect(sicily.map(c => c.id)).toContain('sky-it-messina');
+    expect(sicily.map(c => c.id)).toContain('sky-it-taormina');
+    // Every Sicily pin stands in Sicily.
+    expect(sicily.every(c => c.lat > 36 && c.lat < 39 && c.lng > 12 && c.lng < 16)).toBe(true);
+  });
+
   it('still returns the city webcams when Autostrade is down', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 503 })));
