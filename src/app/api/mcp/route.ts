@@ -1,3 +1,4 @@
+import { readCapped } from '@/lib/read-capped';
 import { getClientIp } from '@/lib/ssrf-guard';
 import {
   ERR, PROTOCOL_VERSIONS, expectsNoReply, handleMessage, isLongCall, progressToken, type JsonRpcResponse, type McpContext,
@@ -21,6 +22,7 @@ import { credentials, disabled, limited, siteOrigin } from '@/lib/oi/service';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
+const MAX_CHARS = 256_000;
 const JSON_WAIT_S = 80;
 const STREAM_WAIT_S = 280;
 
@@ -65,8 +67,9 @@ export async function POST(req: Request) {
     return rpcResponse({ jsonrpc: '2.0', id: null, error: { code: ERR.invalidRequest, message: 'Too many requests. Slow down.' } }, 429);
   }
 
-  const raw = await req.text().catch(() => '');
-  if (raw.length > 256_000) return rpcResponse({ jsonrpc: '2.0', id: null, error: { code: ERR.invalidRequest, message: 'Request too large.' } }, 413);
+  // The limit is in characters, and one can take three bytes.
+  const raw = await readCapped(req, 3 * MAX_CHARS).catch(() => '');
+  if (raw === null || raw.length > MAX_CHARS) return rpcResponse({ jsonrpc: '2.0', id: null, error: { code: ERR.invalidRequest, message: 'Request too large.' } }, 413);
   let msg: unknown;
   try {
     msg = JSON.parse(raw);
