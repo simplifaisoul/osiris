@@ -48,6 +48,21 @@ docker compose up -d --build    # rebuild locally after pulling new code
 docker compose down             # stop & remove
 ```
 
+### Optional Umami analytics network
+
+The default Compose setup uses only the project-local network and does not
+require a separate Umami stack. If your Umami container is already attached to
+the external `umami_default` network and you want the app's best-effort
+analytics requests to reach it, enable the optional override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.analytics.yml up -d
+```
+
+The external network must already exist. Without the override, the app and all
+core intelligence feeds still start; unavailable analytics requests are
+discarded.
+
 ### Pull the prebuilt image from GHCR
 
 A prebuilt image for `linux/amd64` and `linux/arm64` is published to the GitHub
