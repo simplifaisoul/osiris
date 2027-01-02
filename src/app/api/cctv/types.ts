@@ -1,4 +1,5 @@
-export type CctvStreamType = 'jpg' | 'hls' | 'iframe' | 'mjpeg' | 'mp4';
+/** How the viewer reaches a camera: a still, a file, an embed, or a WebRTC session (COR.Rio WHEP). */
+export type CctvStreamType = 'jpg' | 'hls' | 'iframe' | 'mjpeg' | 'mp4' | 'webrtc';
 
 export interface CctvCamera {
   id: string;

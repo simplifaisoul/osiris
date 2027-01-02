@@ -124,6 +124,7 @@ import { fetchAsanCameras } from './asan';
 import { fetchGeojeCameras } from './geoje';
 import { fetchJecheonCameras, fetchYeosuCameras } from './itcous';
 import { fetchChileCameras } from './chile';
+import { fetchCorrioCameras } from './corrio';
 import { fetchSejongCameras } from './sejong';
 import { fetchMagelangCameras } from './magelang';
 import { fetchMeteoSwissCameras } from './meteoswiss';
@@ -640,6 +641,9 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
   'yeosu': fetchYeosuCameras,
   'jecheon': fetchJecheonCameras,
   'chile': fetchChileCameras,
+  /* COR.Rio: the city of Rio de Janeiro's own traffic cameras, streamed over
+     WebRTC (WHEP) through /api/cctv/corrio. */
+  'corrio': fetchCorrioCameras,
   /* Live traffic cameras of Sejong's smart city platform (South Korea), most
      of them HD, and of the city of Magelang (Indonesia). */
   'sejong': fetchSejongCameras,
@@ -1234,6 +1238,8 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
 
   // Live webcams for regions with no traffic-authority feed of their own
   // Latin America + Caribbean (incl. Bermuda at 32.3N)
+  // COR.Rio's traffic cameras, bounded to the city of Rio de Janeiro.
+  if (lat > -23.1 && lat < -22.7 && lng > -43.85 && lng < -43.1) regions.push('corrio');
   if (lat > -56 && lat < 33 && lng > -119 && lng < -34) regions.push('latam-live');
   // Africa (Cape Verde in the west through Seychelles in the east)
   if (lat > -35 && lat < 36 && lng > -26 && lng < 57) regions.push('africa-live');

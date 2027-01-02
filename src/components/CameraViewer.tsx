@@ -7,6 +7,7 @@ import Hls from 'hls.js';
 import { isHostedOffPlatform, liveFeedAtSource, localEmbed, needsResolution, offPlatformView } from '@/lib/camera-feed';
 import { registerVideo, showLook } from '@/lib/vision/store';
 import { freshen, picturePeriod, refreshInterval, refreshWhileVisible } from '@/lib/camera-preview';
+import { connectCorrioStream, corrioApiIdFromCamera } from '@/lib/corrio-player';
 import CameraVision, { VisionReport } from './CameraVision';
 
 interface CameraViewerProps {
@@ -141,6 +142,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
 
   const streamType = resolvedEmbed ? 'iframe' : (camera?.stream_type || 'jpg');
   const streamUrl: string | undefined = resolvedEmbed || camera?.stream_url;
+  const corrioApiId = corrioApiIdFromCamera(camera);
 
   /* An MP4 camera's operator overwrites one short clip at the same URL every few
      minutes (TfL: ~10 s, about every 5 min). Looping the copy first loaded would
@@ -177,6 +179,13 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
     if (externalOnly) {
       setLoading(false);
       return;
+    }
+
+    if (streamType === 'webrtc' && corrioApiId && videoRef.current) {
+      return connectCorrioStream(corrioApiId, videoRef.current, {
+        onPlaying: () => setLoading(false),
+        onError: () => { setLoading(false); setError(true); },
+      });
     }
 
     if (streamType === 'hls' && camera.stream_url) {
@@ -222,7 +231,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
       setError(true);
       setLoading(false);
     }
-  }, [camera, streamType, streamUrl, externalOnly, retryCount]);
+  }, [camera, streamType, streamUrl, externalOnly, retryCount, corrioApiId]);
 
   // Auto-refresh for JPGs
   useEffect(() => {
@@ -429,7 +438,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
                   </button>
                 </div>
               </div>
-            ) : streamType === 'hls' ? (
+            ) : streamType === 'hls' || streamType === 'webrtc' ? (
               <video
                 ref={videoRef}
                 className={`w-full h-full ${fullscreen ? 'object-contain' : 'object-cover'}`}
@@ -525,7 +534,7 @@ export function CameraCard({ camera, onClose, onLocate, fullscreen, onFullscreen
                 <div className="flex flex-col">
                   <span className="text-[9px] text-[var(--text-muted)] font-mono tracking-widest">FEED TYPE</span>
                   <span className="text-[9px] text-white font-mono tracking-widest uppercase">
-                    {view === 'offline' ? (gone ? 'WITHDRAWN' : 'OFFLINE') : watchLiveUrl ? 'SNAPSHOT' : externalOnly ? 'EXTERNAL' : resolvedEmbed ? 'YOUTUBE LIVE' : streamType}
+                    {view === 'offline' ? (gone ? 'WITHDRAWN' : 'OFFLINE') : watchLiveUrl ? 'SNAPSHOT' : externalOnly ? 'EXTERNAL' : resolvedEmbed ? 'YOUTUBE LIVE' : streamType === 'webrtc' ? 'WEBRTC' : streamType}
                   </span>
                 </div>
                 <div className="flex flex-col border-l border-white/10 pl-4">
