@@ -1,5 +1,7 @@
+import { isIP } from 'node:net';
 import { NextResponse } from 'next/server';
 import style from '@/lib/basemap/dark-matter.json';
+import { isPublicIp } from '@/lib/ssrf-guard';
 import backupStyle from '@/lib/basemap/dark-matter-backup.json';
 
 /**
@@ -24,17 +26,24 @@ export const dynamic = 'force-dynamic';
 const YEAR = 'public, max-age=31536000, immutable';
 const MONTH = 'public, max-age=2592000';
 const SHORT = 'public, max-age=60';
-const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
-const HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+const HOST = /^(?:([a-z0-9.-]+)|\[([0-9a-f:.]+)\])(?::(\d{1,5}))?$/i;
 const TILESET = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const FONTSTACK = /^[A-Za-z0-9 ,-]{1,1500}$/;
 const SPRITE = /^sprite(@2x)?\.(json|png)$/;
 
-/** This site's address as visitors see it. Only Host is read: Cloudflare sets it, and a forwarded header could be forged into the cached style. */
+// Use only Host. Forwarded headers can be forged into the cached style.
 function publicOrigin(req: Request): string {
   const host = req.headers.get('host') ?? '';
-  if (LOCAL_HOST.test(host)) return `http://${host}`;
-  return `https://${HOST.test(host) ? host : 'osirisai.live'}`;
+  const match = HOST.exec(host);
+  if (!match || (match[2] && isIP(match[2]) !== 6) || Number(match[3]) > 65535) {
+    return 'https://osirisai.live';
+  }
+  const name = (match[1] ?? match[2]).toLowerCase();
+  const local = name === 'localhost' || name.endsWith('.local') || (isIP(name) !== 0 && !isPublicIp(name));
+  // A VPN may use a DNS name, and a LAN may have a private certificate.
+  const setting = process.env.BASEMAP_PLAIN_HTTP;
+  const plain = setting === '1' || (setting !== '0' && local);
+  return `${plain ? 'http' : 'https'}://${host}`;
 }
 
 const MAX_ZOOM = style.sources.protomaps.maxzoom;
