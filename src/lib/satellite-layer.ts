@@ -189,8 +189,9 @@ bool behindPlanet(vec2 merc, float elevation) {
  * The instance index is written straight out as a colour. gl_InstanceID means
  * no extra attribute is needed.
  *
- * A satellite is clickable exactly where it is seen: the target is the drawn
- * marker, no wider, and one hidden behind the planet is not a target at all.
+ * For a mouse a satellite is clickable exactly where it is seen: the target is
+ * the drawn marker, no wider (a finger is given some reach). One hidden behind
+ * the planet is not a target at all.
  * The visible pass hides those with the globe's depth, which this buffer does
  * not have, so they are tested against the planet here instead (the same
  * test OI's arcs use). A padded target over a catalogue this dense made
@@ -370,6 +371,19 @@ function screenPoint(proj: NonNullable<CustomRenderMethodInput['defaultProjectio
   return { x: ((clip[0] / clip[2] + 1) / 2) * canvas.clientWidth, y: ((1 - clip[1] / clip[2]) / 2) * canvas.clientHeight };
 }
 
+/** The satellite nearest the middle of a square pick readback, `size` pixels a side; null when it is empty. */
+export function nearestPick(rgba: Uint8Array, size: number): number | null {
+  const mid = (size - 1) / 2;
+  // A corner of the square is further off than its side: the reach is a circle.
+  let best = -1, least = mid + 0.5;
+  for (let i = 0; i < size * size; i++) {
+    if (!(rgba[i * 4] | rgba[i * 4 + 1] | rgba[i * 4 + 2])) continue;
+    const away = Math.hypot((i % size) - mid, Math.floor(i / size) - mid);
+    if (away < least) { least = away; best = i * 4; }
+  }
+  return best < 0 ? null : (rgba[best] | (rgba[best + 1] << 8) | (rgba[best + 2] << 16)) - 1;
+}
+
 /** Parses "#RRGGBB" (or a bare RRGGBB) into a packed integer. */
 export function parseColor(hex: string | undefined, fallback = 0x00e5ff): number {
   if (!hex) return fallback;
@@ -394,9 +408,11 @@ export function createSatelliteLayer(
   setExaggeration(value: number): void;
   /**
    * Index into the last setPoints() array, or null if nothing is under (x, y);
-   * with `agoMs`, if nothing was there that long before the last frame.
+   * with `agoMs`, if nothing was there that long before the last frame. With
+   * `reach`, the nearest one within that many CSS px: a fingertip covers far
+   * more than a marker.
    */
-  pick(x: number, y: number, agoMs?: number): number | null;
+  pick(x: number, y: number, agoMs?: number, reach?: number): number | null;
   /** Highlights one index from the last setPoints(), with its orbit and the circle of ground below it; null clears it. */
   setSelected(index: number | null): void;
 } {
@@ -671,12 +687,12 @@ export function createSatelliteLayer(
 
     /**
      * Renders the satellites into an offscreen buffer with each instance
-     * coloured by its index, then reads back the pixel at (x, y).
+     * coloured by its index, then reads back the pixels around (x, y).
      *
      * Coordinates are CSS pixels, as an event reports them; the draw buffer
      * may be larger on a scaled display, so they are converted first.
      */
-    pick(x: number, y: number, agoMs = 0): number | null {
+    pick(x: number, y: number, agoMs = 0, reach = 0): number | null {
       if (!gl || !activeShader || !buffer || !lastProjection || count === 0) return null;
       try { pickProgram = programs.get(activeShader, 'pick'); }
       catch (error) { console.warn('[OSIRIS] Satellite picking unavailable:', error); return null; }
@@ -707,21 +723,18 @@ export function createSatelliteLayer(
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
       clearDivisors(pickProgram, cornerLoc);
 
-      // Only the pixel under the cursor: a click near a satellite is not a
-      // click on it.
-      let best: number | null = null;
-      if (px >= 0 && px < w && py >= 0 && py < h) {
-        const buf = new Uint8Array(4);
-        gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        const id = buf[0] | (buf[1] << 8) | (buf[2] << 16);
-        if (id !== 0) best = id - 1;
-      }
+      // Without a reach, only the pixel under the cursor: a click near a
+      // satellite is not a click on it.
+      const r = Math.round(reach * ratio), size = r * 2 + 1;
+      const buf = new Uint8Array(size * size * 4);   // what lies off the canvas stays 0: nothing there
+      gl.readPixels(px - r, py - r, size, size, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      const hit = nearestPick(buf, size);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
       gl.viewport(0, 0, w, h);
       gl.enable(gl.BLEND);
       gl.enable(gl.DEPTH_TEST);
-      return best !== null && best >= 0 && best < count ? best : null;
+      return hit !== null && hit < count ? hit : null;
     },
     render(_context: WebGL2RenderingContext | WebGLRenderingContext, args: CustomRenderMethodInput) {
       if (!gl || !buffer) return;

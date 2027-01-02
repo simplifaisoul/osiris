@@ -125,6 +125,12 @@ const SAT_FLIGHT_MAX_ZOOM = 4.5;
 const SAT_FLIGHT_MAX_ZOOM_PHONE = 3.8;
 const isPhone = (map: maplibregl.Map) => map.getContainer().clientWidth < 768;
 const satFlightOffset = (map: maplibregl.Map): [number, number] => [0, isPhone(map) ? map.getContainer().clientHeight * 0.21 : 0];
+/** How far from a satellite's marker a finger still opens it, CSS px: a fingertip's usual 44 px target. */
+const TAP_REACH = 22;
+/** How far around a camera, or anything else on the map, a tap is still meant for that and not for a satellite. */
+const TAP_MARGIN = 4;
+/** A second touch within this makes the tap a double-tap zoom, or a pinch. */
+const DOUBLE_TAP_MS = 300;
 /** A first live fix later than this leaves the camera alone: the operator may have moved on. */
 const SAT_FLIGHT_REDIRECT_MS = 3000;
 
@@ -488,6 +494,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   }, [openAircraft, openSatellite]);
 
   const drawingCoordsRef = useRef<number[][]>([]);
+  /** Set by the drawing effect so on-screen buttons can dispatch into it. */
+  const drawApplyRef = useRef<((a: DrawAction) => void) | null>(null);
 
   // Create aircraft icon on canvas (for WebGL symbol layer)
   const createIcon = useCallback((map: maplibregl.Map, id: string, color: string, size: number) => {
@@ -1440,6 +1448,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     // shader as the visible one, so the target is always exactly where the
     // marker was drawn — including its altitude. A ground-projected hit test
     // would put the target under the satellite instead of on it.
+    let byTouch = false;
+    let tap: ReturnType<typeof setTimeout> | undefined;
+    map.getCanvasContainer().addEventListener('pointerdown', e => {
+      byTouch = e.pointerType === 'touch';
+      clearTimeout(tap);
+    });
     map.on('click', e => {
       const layer = satLayerRef.current;
       if (!layer) return;
@@ -1455,6 +1469,23 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       // Zoomed in, a satellite can leave its own marker's width between the aim
       // and the click, so where it was a moment ago counts as well.
       const { x, y } = e.point;
+      // A finger cannot hit a marker this small, so it gets the nearest one
+      // around it. Anything else on the map just missed comes first: the click
+      // is made again on that, so a camera opens and not the satellite by it.
+      const near = byTouch && !drawApplyRef.current ? layer.pick(x, y, 0, TAP_REACH) : null;
+      if (near !== null) {
+        const off = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as [number, number]).dist(e.point);
+        const other = map.queryRenderedFeatures([[x - TAP_MARGIN, y - TAP_MARGIN], [x + TAP_MARGIN, y + TAP_MARGIN]], { layers: [...CLICKABLE_LAYERS].filter(id => map.getLayer(id)) })
+          .filter(f => f.geometry.type === 'Point')
+          .sort((a, b) => off(a) - off(b))[0];
+        tap = setTimeout(() => {
+          if (!other) { openSatellite(near); return; }
+          byTouch = false;   // this click is exact, and must not go looking around itself again
+          const lngLat = maplibregl.LngLat.convert((other.geometry as GeoJSON.Point).coordinates as [number, number]);
+          map.fire(new maplibregl.MapMouseEvent('click', map, e.originalEvent, { point: map.project(lngLat), lngLat }));
+        }, DOUBLE_TAP_MS);
+        return;
+      }
       const idx = layer.pick(x, y) ?? layer.pick(x, y, 150) ?? layer.pick(x, y, 300);
       const p = idx == null ? null : satRowsRef.current[idx];
       // Clicking past every satellite is how a selection is dismissed, so an
@@ -3787,8 +3818,6 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
   }, [mapReady, lidar]);
 
   const drawCbRef = useRef({ onDrawComplete, onDrawProgress, onDrawCancel });
-  /** Set by the drawing effect so on-screen buttons can dispatch into it. */
-  const drawApplyRef = useRef<((a: DrawAction) => void) | null>(null);
   drawCbRef.current = { onDrawComplete, onDrawProgress, onDrawCancel };
 
   // ── DRAWING MODE ──

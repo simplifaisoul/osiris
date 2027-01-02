@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { displayElevation, packOrbits, packVertices, parseColor, type SatPoint } from './satellite-layer';
+import { displayElevation, nearestPick, packOrbits, packVertices, parseColor, type SatPoint } from './satellite-layer';
 
 const sat = (o: Partial<SatPoint> = {}): SatPoint =>
   ({ lng: 0, lat: 0, altKm: 400, color: 0x00e5ff, size: 1, ...o });
@@ -119,5 +119,30 @@ describe('packOrbits', () => {
 
   it('leaves a satellite without an orbit at zero mean motion, which the shader reads as fixed', () => {
     expect(packOrbits([sat()])[0]).toBe(0);
+  });
+});
+
+describe('nearestPick', () => {
+  /** A square readback with satellites at (column, row), numbered as the pick pass writes them. */
+  const square = (size: number, marks: [x: number, y: number, index: number][]) => {
+    const rgba = new Uint8Array(size * size * 4);
+    for (const [x, y, index] of marks) {
+      const id = index + 1;
+      rgba.set([id & 255, (id >> 8) & 255, (id >> 16) & 255, 255], (y * size + x) * 4);
+    }
+    return rgba;
+  };
+
+  it('takes the satellite nearest the middle', () => {
+    expect(nearestPick(square(11, [[1, 5, 7], [7, 5, 18_900]]), 11)).toBe(18_900);
+  });
+
+  it('finds nothing in an empty square, or past the reach in its corners', () => {
+    expect(nearestPick(square(11, []), 11)).toBeNull();
+    expect(nearestPick(square(11, [[0, 0, 3]]), 11)).toBeNull();
+  });
+
+  it('reads the one pixel under a mouse', () => {
+    expect(nearestPick(square(1, [[0, 0, 0]]), 1)).toBe(0);
   });
 });
