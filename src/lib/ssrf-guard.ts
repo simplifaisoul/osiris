@@ -247,9 +247,24 @@ export function isRateLimited(ip: string, limit: number = 20, windowMs: number =
  * forwarded entry rather than the leftmost. Anything that does not parse as an
  * address collapses to a single shared 'unknown' bucket, which throttles
  * unidentifiable callers together rather than exempting them.
+ *
+ * Each of those headers is only as good as the proxy in front. A client that
+ * reaches the server directly writes them all, and a proxy passes on any it
+ * does not set itself: the bundled nginx overwrites X-Real-IP but forwards a
+ * client's CF-Connecting-IP untouched. OSIRIS_CLIENT_IP_HEADER names the one
+ * header the deployment's own edge sets, and then nothing else is read (from
+ * a comma list, the rightmost entry). `none` is for an install with nothing
+ * in front, where every caller shares one bucket.
  */
 export function getClientIp(req: Request): string {
   const h = (name: string) => req.headers.get(name)?.trim() || '';
+
+  const trusted = process.env.OSIRIS_CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (trusted) {
+    if (trusted === 'none') return 'unknown';
+    const value = h(trusted).split(',').pop()?.trim() ?? '';
+    return isIpLike(value) ? value : 'unknown';
+  }
 
   // Set by the edge itself, not forwardable by the client.
   const platform = h('cf-connecting-ip') || h('x-vercel-forwarded-for') || h('true-client-ip');
