@@ -9,7 +9,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://typescriptlang.org)
 [![MapLibre](https://img.shields.io/badge/MapLibre_GL-GPU_Rendered-396CB2?style=for-the-badge)](https://maplibre.org)
-[![License](https://img.shields.io/badge/License-MIT-D4AF37?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-MITNC--1.0-red?style=for-the-badge)](LICENSE)
 
 **A real-time global intelligence dashboard that aggregates live flight tracking, CCTV networks, earthquake monitoring, conflict zone mapping, and 24/7 news feeds into a single GPU-accelerated interface.**
 
@@ -279,7 +279,7 @@ feeds and globe; no MiroFish code is used.
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+MITNC-1.0 (source-available; MIT-style terms excluding Anthropic, PBC) — see [LICENSE](LICENSE) for details.
 
 ---
 

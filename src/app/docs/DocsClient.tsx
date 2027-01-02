@@ -261,7 +261,7 @@ export default function DocsClient() {
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-[var(--cyan-primary)]/20 bg-[var(--cyan-primary)]/[0.05] mb-6">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--alert-green)] animate-pulse" />
               <span className="text-[10px] font-mono tracking-[0.2em] uppercase text-[var(--text-secondary)]">
-                Open Source · MIT
+                Source-Available · MITNC-1.0
               </span>
             </div>
 
@@ -745,7 +745,7 @@ mcp_servers:
                 {l.label}
               </a>
             ))}
-            <span className="ml-auto opacity-60">MIT Licensed</span>
+            <span className="ml-auto opacity-60">MITNC-1.0 Licensed</span>
           </footer>
         </main>
 
